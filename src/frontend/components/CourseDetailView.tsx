@@ -15,7 +15,12 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
   // Find initial trial lesson or first lesson
   const initialTrialLesson = course.lessons.find((l) => l.isTrial) || course.lessons[0]
   const [selectedLesson, setSelectedLesson] = useState<CourseLesson>(initialTrialLesson)
-  const [accessState, setAccessState] = useState<LessonAccessResult | null>(null)
+  const [accessState, setAccessState] = useState<LessonAccessResult | null>(() => ({
+    allowed: Boolean(initialTrialLesson?.isTrial),
+    isTrial: Boolean(initialTrialLesson?.isTrial),
+    isLocked: !Boolean(initialTrialLesson?.isTrial),
+    videoUrl: initialTrialLesson?.isTrial ? initialTrialLesson.videoUrl : undefined,
+  }))
   const [loadingAccess, setLoadingAccess] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -345,14 +350,13 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
               </div>
             </div>
 
-            {/* 7-Day Guarantee Banner */}
+            {/* Purchase Protection Notice */}
             <div className="mt-6 rounded-xl border border-white/5 bg-white/[0.02] p-4 text-center">
-              <p className="text-xs font-semibold text-white">🛡️ 7-Day Money-Back Guarantee</p>
+              <p className="text-xs font-semibold text-white">🛡️ Purchase Assurance &amp; Fair Use</p>
               <p className="mt-1 text-[11px] text-slate-400">
-                If the curriculum doesn&apos;t elevate your engineering practice, receive a 100%
-                prompt refund. Read our{' '}
+                Enroll with confidence. Course access and cancellations are governed by our{' '}
                 <Link href="/refund-policy" className="text-emerald-400 underline">
-                  Refund Policy
+                  Refund &amp; Cancellation Policy
                 </Link>
                 .
               </p>

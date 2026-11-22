@@ -73,7 +73,7 @@ const FAQS: FAQItem[] = [
     category: 'Payments & Refunds',
     question: 'What is your refund policy?',
     answer:
-      'We offer a 7-day money-back guarantee. If you are not satisfied with the course content, you can request a 100% refund within 7 days of purchase provided you have viewed less than 20% of the lessons and have not submitted a design review.',
+      'Refund and cancellation requests are reviewed on a case-by-case basis in accordance with Section 5 of our Terms and Conditions. Learners can submit inquiries to support@sangam.edu or via our contact channel.',
   },
 ]
 

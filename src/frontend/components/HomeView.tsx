@@ -317,8 +317,7 @@ export function HomeView() {
           <div className="mx-auto max-w-3xl px-5">
             <h2 className="text-2xl font-bold text-white">Have questions before joining?</h2>
             <p className="mt-2 text-sm text-slate-400">
-              Read our answers on free demos, prerequisites, scenario quizzes, and our 7-day
-              money-back guarantee.
+              Read our answers on free demos, prerequisites, scenario quizzes, and enrollment policies.
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-4">
               <Link href="/faq" className="button-secondary text-xs">

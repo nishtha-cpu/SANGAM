@@ -18,9 +18,9 @@ export function useAuthForm({ signup = false }: { signup?: boolean } = {}) {
 
   useEffect(() => {
     if (state.ok) {
-      router.push('/')
+      window.location.href = '/'
     }
-  }, [state.ok, router])
+  }, [state.ok])
 
   return {
     state,

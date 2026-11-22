@@ -5,12 +5,12 @@ import { App } from '@frontend/components/App'
 
 /**
  * AU-2: Signup page.
- * Already-authenticated learners are redirected to dashboard.
+ * Already-authenticated learners are redirected to home (/).
  */
 export default async function SignupPage() {
   const user = await getCurrentUser()
   if (user) {
-    redirect('/dashboard')
+    redirect('/')
   }
 
   return (

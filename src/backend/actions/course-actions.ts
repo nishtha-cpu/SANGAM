@@ -87,10 +87,15 @@ export async function getLessonPlaybackAccessAction(params: {
     }
   }
 
-  // Check user subscription status / package ownership
+  // Check user subscription status / package ownership (UP-5, SB-3, Module 6)
+  const userPackages = Array.isArray((user as any).enrolledPackages)
+    ? (user as any).enrolledPackages
+    : (user as any).package && (user as any).package !== 'none'
+    ? [(user as any).package]
+    : []
+
   const hasAccess =
-    (user as any).package &&
-    (user as any).package !== 'none' &&
+    userPackages.length > 0 &&
     ((user as any).subscriptionStatus === 'active' || !(user as any).subscriptionStatus)
 
   if (hasAccess) {

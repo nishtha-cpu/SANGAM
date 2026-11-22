@@ -231,6 +231,13 @@ export function getAllCourses(): CourseItem[] {
       if (Array.isArray(data) && data.length > 0) return data
     }
   } catch {}
+
+  try {
+    const dir = path.dirname(COURSES_FILE)
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(COURSES_FILE, JSON.stringify(DEFAULT_COURSES, null, 2), 'utf8')
+  } catch {}
+
   return DEFAULT_COURSES
 }
 

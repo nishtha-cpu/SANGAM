@@ -5,13 +5,13 @@ import { App } from '@frontend/components/App'
 
 /**
  * AU-1: Login page.
- * Already-authenticated learners are redirected to dashboard so they don't
+ * Already-authenticated learners are redirected to home (/) so they don't
  * see the login form unnecessarily.
  */
 export default async function LoginPage() {
   const user = await getCurrentUser()
   if (user) {
-    redirect('/dashboard')
+    redirect('/')
   }
 
   return (

@@ -52,8 +52,7 @@ export function Header({ inner = false, user: initialUser }: HeaderProps) {
     setMenu(false)
     startLogout(async () => {
       await logoutAction()
-      router.push('/')
-      router.refresh()
+      window.location.href = '/'
     })
   }
 
