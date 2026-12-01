@@ -13,11 +13,7 @@ export default async function CoursesPage() {
   const courses = await getPublicCoursesAction()
 
   return (
-    <PageFrame
-      title="Architecture Curriculum & Masterclasses"
-      eyebrow="Hands-on Security Engineering"
-      wide
-    >
+    <PageFrame wide>
       <CoursesView initialCourses={courses} />
     </PageFrame>
   )

@@ -63,11 +63,11 @@ export function Header({ inner = false, user: initialUser }: HeaderProps) {
 
   const navLinks = [
     { label: 'Home', href: '/' },
+    { label: 'Dashboard', href: '/dashboard' },
     { label: 'Courses', href: '/courses' },
     { label: 'About', href: '/about' },
     { label: 'Contact', href: '/contact' },
     { label: 'FAQ', href: '/faq' },
-    ...(currentUser ? [{ label: 'Dashboard', href: '/dashboard' }] : []),
   ]
 
   return (
