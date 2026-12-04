@@ -4,6 +4,8 @@ import fs from 'fs'
 import path from 'path'
 import { getPayloadClient } from '../repositories/payload'
 import { getCurrentUser } from '../auth/app-auth'
+import { updateDevUser, type CourseEnrollmentRecord } from '../auth/dev-auth'
+import { getCourseBySlug } from '../repositories/courses'
 import {
   createPaymentOrder,
   verifyRazorpaySignature,
@@ -22,6 +24,8 @@ export interface CheckoutResult {
   currency?: string
   keyId?: string
   mode?: 'live' | 'mock-dev'
+  courseSlug?: string
+  itemName?: string
 }
 
 export interface PaymentVerificationResult {
@@ -30,12 +34,14 @@ export interface PaymentVerificationResult {
   invoiceNumber?: string
   transactionReference?: string
   enrolled?: boolean
+  courseSlug?: string
 }
 
 export interface LearnerOrderSummary {
   id: string
   transactionReference: string
   packageName: string
+  courseSlug?: string
   amount: number
   currency: string
   paymentStatus: string
@@ -65,6 +71,10 @@ function getDevOrders(): any[] {
 
 function saveDevOrder(order: any) {
   try {
+    const dir = path.dirname(DEV_ORDERS_FILE)
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true })
+    }
     const list = getDevOrders()
     const idx = list.findIndex((o) => o.transactionReference === order.transactionReference)
     if (idx >= 0) {
@@ -76,32 +86,72 @@ function saveDevOrder(order: any) {
   } catch {}
 }
 
+function mergeCourseEnrollment(
+  existing: CourseEnrollmentRecord[] | undefined,
+  nextRecord: CourseEnrollmentRecord
+): CourseEnrollmentRecord[] {
+  const list = Array.isArray(existing) ? existing : []
+  const filtered = list.filter((entry) => entry?.courseSlug !== nextRecord.courseSlug)
+  return [...filtered, nextRecord]
+}
+
 /**
- * Server Action: Initiate package checkout and create pending order (PY-1, PY-2).
+ * Server Action: Initiate package or single-course checkout and create pending order (PY-1, PY-2).
+ * Does NOT unlock paid access until payment signature is verified.
  */
 export async function createCheckoutSessionAction(
-  packageKey: string
+  packageKey: string,
+  courseSlug?: string
 ): Promise<CheckoutResult> {
   const user = await getCurrentUser()
   if (!user) {
-    return { ok: false, message: 'Please log in to purchase a package.' }
+    return { ok: false, message: 'Please log in to purchase a course or package.' }
   }
 
-  const pkg = PACKAGE_CONFIG[packageKey.toLowerCase()]
-  if (!pkg) {
-    return { ok: false, message: 'Invalid package selection.' }
+  const normalizedKey = packageKey.toLowerCase()
+  const cleanCourseSlug = courseSlug?.trim() || ''
+
+  let amount = 0
+  let currency = 'USD'
+  let itemName = ''
+  let orderPackageValue: 'foundation' | 'professional' | 'enterprise' | 'course' = 'professional'
+  let resolvedCourseSlug: string | undefined
+
+  if (cleanCourseSlug || normalizedKey === 'course') {
+    if (!cleanCourseSlug) {
+      return { ok: false, message: 'A course selection is required for course checkout.' }
+    }
+    const course = getCourseBySlug(cleanCourseSlug)
+    if (!course || !course.published) {
+      return { ok: false, message: 'Selected course was not found.' }
+    }
+    amount = course.price
+    currency = course.currency || 'USD'
+    itemName = course.title
+    orderPackageValue = 'course'
+    resolvedCourseSlug = course.slug
+  } else {
+    const pkg = PACKAGE_CONFIG[normalizedKey]
+    if (!pkg) {
+      return { ok: false, message: 'Invalid package selection.' }
+    }
+    amount = pkg.price
+    currency = 'USD'
+    itemName = pkg.name
+    orderPackageValue = normalizedKey as 'foundation' | 'professional' | 'enterprise'
   }
 
   const transactionRef = `SGM-${Date.now()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`
 
-  // Create gateway order
+  // Create gateway order with server-derived price
   const orderRes = await createPaymentOrder({
-    amount: pkg.price,
-    currency: 'USD',
+    amount,
+    currency,
     receipt: transactionRef,
     notes: {
       learnerId: user.id,
-      packageKey,
+      packageKey: orderPackageValue,
+      ...(resolvedCourseSlug ? { courseSlug: resolvedCourseSlug } : {}),
     },
   })
 
@@ -109,16 +159,17 @@ export async function createCheckoutSessionAction(
     return { ok: false, message: orderRes.error || 'Failed to initialize payment order.' }
   }
 
-  // Persist pending order in Payload
+  let persistedToPayload = false
   try {
     const payload = await getPayloadClient()
     await (payload as any).create({
       collection: 'orders',
       data: {
         learner: user.id,
-        package: packageKey.toLowerCase() as any,
-        amount: pkg.price,
-        currency: 'USD',
+        package: orderPackageValue,
+        courseSlug: resolvedCourseSlug,
+        amount,
+        currency,
         transactionReference: transactionRef,
         razorpayOrderId: orderRes.id,
         paymentStatus: 'pending',
@@ -126,16 +177,19 @@ export async function createCheckoutSessionAction(
       },
       overrideAccess: true,
     })
-  } catch {
-    // Local dev persistence
+    persistedToPayload = true
+  } catch {}
+
+  if (!persistedToPayload && process.env.NODE_ENV !== 'production') {
     saveDevOrder({
       id: `ord-${Date.now()}`,
       learnerId: user.id,
       learnerEmail: user.email,
-      package: packageKey.toLowerCase(),
-      packageName: pkg.name,
-      amount: pkg.price,
-      currency: 'USD',
+      package: orderPackageValue,
+      packageName: itemName,
+      courseSlug: resolvedCourseSlug,
+      amount,
+      currency,
       transactionReference: transactionRef,
       razorpayOrderId: orderRes.id,
       paymentStatus: 'pending',
@@ -149,21 +203,25 @@ export async function createCheckoutSessionAction(
     message: 'Checkout initialized.',
     orderId: orderRes.id,
     transactionReference: transactionRef,
-    amount: pkg.price,
-    currency: 'USD',
+    amount,
+    currency,
     keyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_sangam_dev',
     mode: orderRes.mode,
+    courseSlug: resolvedCourseSlug,
+    itemName,
   }
 }
 
 /**
  * Server Action: Verify payment signature and automatically enroll learner (PY-3, PY-7, PY-8).
+ * On invalid signature, marks order failed and NEVER unlocks course or package access.
  */
 export async function verifyPaymentAndEnrollAction(params: {
   transactionReference: string
   razorpayOrderId: string
   razorpayPaymentId: string
   razorpaySignature: string
+  courseSlug?: string
 }): Promise<PaymentVerificationResult> {
   const user = await getCurrentUser()
   if (!user) {
@@ -179,6 +237,7 @@ export async function verifyPaymentAndEnrollAction(params: {
       message: 'Payment has already been processed and credited.',
       transactionReference,
       enrolled: true,
+      courseSlug: params.courseSlug,
     }
   }
 
@@ -190,16 +249,43 @@ export async function verifyPaymentAndEnrollAction(params: {
   })
 
   if (!isValidSignature) {
-    return { ok: false, message: 'Payment verification failed: invalid signature.' }
+    // Record failure on pending order without unlocking any entitlement
+    try {
+      const payload = await getPayloadClient()
+      const orders = await payload.find({
+        collection: 'orders',
+        where: { transactionReference: { equals: transactionReference } },
+        limit: 1,
+        overrideAccess: true,
+      })
+      if (orders.docs.length > 0) {
+        await (payload as any).update({
+          collection: 'orders',
+          id: orders.docs[0].id,
+          data: { paymentStatus: 'failed', subscriptionStatus: 'cancelled' },
+          overrideAccess: true,
+        })
+      }
+    } catch {}
+
+    if (process.env.NODE_ENV !== 'production') {
+      saveDevOrder({
+        transactionReference,
+        paymentStatus: 'failed',
+        subscriptionStatus: 'cancelled',
+      })
+    }
+
+    return {
+      ok: false,
+      enrolled: false,
+      message: 'Payment verification failed: invalid signature.',
+    }
   }
 
-  // Mark payment ID as processed immediately
   markPaymentProcessed(razorpayPaymentId)
 
   const startDate = new Date()
-  const expiryDate = new Date()
-  expiryDate.setMonth(expiryDate.getMonth() + 12) // 12-month standard validity
-
   const invoiceNumber = `INV-${startDate.getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
 
   try {
@@ -212,10 +298,19 @@ export async function verifyPaymentAndEnrollAction(params: {
     })
 
     if (orders.docs.length > 0) {
-      const order = orders.docs[0]
+      const order = orders.docs[0] as any
       const pkgKey = String(order.package || 'professional')
+      const resolvedCourseSlug = String(order.courseSlug || params.courseSlug || '').trim() || undefined
+      const course = resolvedCourseSlug ? getCourseBySlug(resolvedCourseSlug) : undefined
+      const expiryDate = new Date(startDate)
 
-      // Update order status to paid
+      if (resolvedCourseSlug) {
+        expiryDate.setDate(expiryDate.getDate() + (course?.validityDays || 365))
+      } else {
+        const pkg = PACKAGE_CONFIG[pkgKey]
+        expiryDate.setMonth(expiryDate.getMonth() + (pkg?.durationMonths || 12))
+      }
+
       await (payload as any).update({
         collection: 'orders',
         id: order.id,
@@ -231,7 +326,6 @@ export async function verifyPaymentAndEnrollAction(params: {
         overrideAccess: true,
       })
 
-      // PY-3: Automatic enrollment in user's enrolledPackages
       const userDoc = await payload.findByID({
         collection: 'users',
         id: user.id,
@@ -239,43 +333,90 @@ export async function verifyPaymentAndEnrollAction(params: {
       })
 
       if (userDoc) {
-        const existingPackages = Array.isArray((userDoc as any).enrolledPackages)
-          ? (userDoc as any).enrolledPackages
-          : []
-        if (!existingPackages.includes(pkgKey as any)) {
+        if (resolvedCourseSlug) {
+          const enrollmentRecord: CourseEnrollmentRecord = {
+            courseSlug: resolvedCourseSlug,
+            courseId: course?.id,
+            status: 'active',
+            enrolledAt: startDate.toISOString(),
+            expiresAt: expiryDate.toISOString(),
+            orderReference: transactionReference,
+          }
+          const nextEnrollments = mergeCourseEnrollment(
+            (userDoc as any).courseEnrollments,
+            enrollmentRecord
+          )
           await (payload as any).update({
             collection: 'users',
             id: user.id,
-            data: {
-              enrolledPackages: [...existingPackages, pkgKey],
-            },
+            data: { courseEnrollments: nextEnrollments },
             overrideAccess: true,
           })
+          updateDevUser(user.id, { courseEnrollments: nextEnrollments })
+        } else {
+          const existingPackages = Array.isArray((userDoc as any).enrolledPackages)
+            ? (userDoc as any).enrolledPackages
+            : []
+          const nextPackages = existingPackages.includes(pkgKey)
+            ? existingPackages
+            : [...existingPackages, pkgKey]
+          await (payload as any).update({
+            collection: 'users',
+            id: user.id,
+            data: { enrolledPackages: nextPackages },
+            overrideAccess: true,
+          })
+          updateDevUser(user.id, { enrolledPackages: nextPackages })
         }
       }
 
-      // Send purchase receipt notification
-      notifications.sendPurchaseReceiptEmail(user.email, {
-        orderReference: transactionReference,
-        packageName: String(order.package).toUpperCase(),
-        amount: order.amount,
-        currency: order.currency || 'USD',
-        invoiceNumber,
-        expiryDate: expiryDate.toLocaleDateString(),
-      }).catch(() => {})
+      notifications
+        .sendPurchaseReceiptEmail(user.email, {
+          orderReference: transactionReference,
+          packageName: resolvedCourseSlug ? (course?.title || resolvedCourseSlug) : String(order.package).toUpperCase(),
+          amount: order.amount,
+          currency: order.currency || 'USD',
+          invoiceNumber,
+          expiryDate: expiryDate.toLocaleDateString(),
+        })
+        .catch(() => {})
 
       return {
         ok: true,
-        message: 'Payment verified and package enrolled successfully.',
+        message: resolvedCourseSlug
+          ? 'Payment verified and full course access unlocked.'
+          : 'Payment verified and package enrolled successfully.',
         invoiceNumber,
         transactionReference,
         enrolled: true,
+        courseSlug: resolvedCourseSlug,
       }
     }
   } catch {}
 
-  // Local development fallback
+  // Local development fallback (when Payload / Postgres is not reachable)
+  const devOrder = getDevOrders().find((o) => o.transactionReference === transactionReference)
+  const resolvedCourseSlug = String(devOrder?.courseSlug || params.courseSlug || '').trim() || undefined
+  const course = resolvedCourseSlug ? getCourseBySlug(resolvedCourseSlug) : undefined
+  const pkgKey = String(devOrder?.package || 'professional')
+
+  const expiryDate = new Date(startDate)
+  if (resolvedCourseSlug) {
+    expiryDate.setDate(expiryDate.getDate() + (course?.validityDays || 365))
+  } else {
+    const pkg = PACKAGE_CONFIG[pkgKey]
+    expiryDate.setMonth(expiryDate.getMonth() + (pkg?.durationMonths || 12))
+  }
+
   saveDevOrder({
+    id: devOrder?.id || `ord-${Date.now()}`,
+    learnerId: devOrder?.learnerId || user.id,
+    learnerEmail: devOrder?.learnerEmail || user.email,
+    package: resolvedCourseSlug ? 'course' : pkgKey,
+    packageName: resolvedCourseSlug ? (course?.title || resolvedCourseSlug) : (PACKAGE_CONFIG[pkgKey]?.name || pkgKey),
+    courseSlug: resolvedCourseSlug,
+    amount: devOrder?.amount ?? (course?.price || PACKAGE_CONFIG[pkgKey]?.price || 129),
+    currency: devOrder?.currency || 'USD',
     transactionReference,
     paymentStatus: 'paid',
     subscriptionStatus: 'active',
@@ -287,22 +428,47 @@ export async function verifyPaymentAndEnrollAction(params: {
     expiryDate: expiryDate.toISOString(),
   })
 
-  // Trigger receipt in dev mode
-  notifications.sendPurchaseReceiptEmail(user.email, {
-    orderReference: transactionReference,
-    packageName: 'PROFESSIONAL',
-    amount: 129,
-    currency: 'USD',
-    invoiceNumber,
-    expiryDate: expiryDate.toLocaleDateString(),
-  }).catch(() => {})
+  if (resolvedCourseSlug) {
+    const enrollmentRecord: CourseEnrollmentRecord = {
+      courseSlug: resolvedCourseSlug,
+      courseId: course?.id,
+      status: 'active',
+      enrolledAt: startDate.toISOString(),
+      expiresAt: expiryDate.toISOString(),
+      orderReference: transactionReference,
+    }
+    const nextEnrollments = mergeCourseEnrollment((user as any).courseEnrollments, enrollmentRecord)
+    updateDevUser(user.id, { courseEnrollments: nextEnrollments })
+  } else {
+    const existingPackages = Array.isArray((user as any).enrolledPackages)
+      ? (user as any).enrolledPackages
+      : []
+    const nextPackages = existingPackages.includes(pkgKey)
+      ? existingPackages
+      : [...existingPackages, pkgKey]
+    updateDevUser(user.id, { enrolledPackages: nextPackages })
+  }
+
+  notifications
+    .sendPurchaseReceiptEmail(user.email, {
+      orderReference: transactionReference,
+      packageName: resolvedCourseSlug ? (course?.title || resolvedCourseSlug) : pkgKey.toUpperCase(),
+      amount: devOrder?.amount ?? (course?.price || 129),
+      currency: devOrder?.currency || 'USD',
+      invoiceNumber,
+      expiryDate: expiryDate.toLocaleDateString(),
+    })
+    .catch(() => {})
 
   return {
     ok: true,
-    message: 'Payment verified and package enrolled successfully.',
+    message: resolvedCourseSlug
+      ? 'Payment verified and full course access unlocked.'
+      : 'Payment verified and package enrolled successfully.',
     invoiceNumber,
     transactionReference,
     enrolled: true,
+    courseSlug: resolvedCourseSlug,
   }
 }
 
@@ -326,7 +492,8 @@ export async function getLearnerOrdersAction(): Promise<LearnerOrderSummary[]> {
       return result.docs.map((doc: any) => ({
         id: String(doc.id),
         transactionReference: doc.transactionReference,
-        packageName: doc.package,
+        packageName: doc.courseSlug ? `Course: ${doc.courseSlug}` : doc.package,
+        courseSlug: doc.courseSlug,
         amount: doc.amount,
         currency: doc.currency || 'USD',
         paymentStatus: doc.paymentStatus,
@@ -339,12 +506,12 @@ export async function getLearnerOrdersAction(): Promise<LearnerOrderSummary[]> {
     }
   } catch {}
 
-  // Dev fallback
   const devOrders = getDevOrders().filter((o) => o.learnerId === user.id || o.learnerEmail === user.email)
   return devOrders.map((o) => ({
     id: o.id || `ord-${Date.now()}`,
     transactionReference: o.transactionReference,
-    packageName: o.package,
+    packageName: o.courseSlug ? `Course: ${o.courseSlug}` : o.packageName || o.package,
+    courseSlug: o.courseSlug,
     amount: o.amount,
     currency: o.currency || 'USD',
     paymentStatus: o.paymentStatus,

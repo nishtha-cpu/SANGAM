@@ -96,6 +96,17 @@ export const Users: CollectionConfig = {
       },
     },
     {
+      name: 'courseEnrollments',
+      type: 'json',
+      admin: {
+        description: 'Per-course verified enrollments with active/expired/revoked status and expiry timestamps.',
+      },
+      access: {
+        create: () => false,
+        update: ({ req }) => req.user?.collection === 'admins',
+      },
+    },
+    {
       /**
        * AU-2 / AU-8: Role is locked at 'learner'.
        * create:false and update:false prevent privilege escalation —
@@ -144,6 +155,17 @@ export const Users: CollectionConfig = {
       },
     },
     {
+      name: 'courseEnrollments',
+      type: 'json',
+      admin: {
+        description: 'Per-course verified enrollments with active/expired/revoked status and expiry timestamps.',
+      },
+      access: {
+        create: () => false,
+        update: ({ req }) => req.user?.collection === 'admins',
+      },
+    },
+    {
       name: 'emailVerificationToken',
       type: 'text',
       access: {
@@ -185,6 +207,17 @@ export const Users: CollectionConfig = {
         { label: 'Professional', value: 'professional' },
         { label: 'Enterprise', value: 'enterprise' },
       ],
+      access: {
+        create: () => false,
+        update: ({ req }) => req.user?.collection === 'admins',
+      },
+    },
+    {
+      name: 'courseEnrollments',
+      type: 'json',
+      admin: {
+        description: 'Per-course verified enrollments with active/expired/revoked status and expiry timestamps.',
+      },
       access: {
         create: () => false,
         update: ({ req }) => req.user?.collection === 'admins',

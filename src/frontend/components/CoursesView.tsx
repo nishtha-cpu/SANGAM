@@ -82,7 +82,9 @@ export function CoursesView({ initialCourses }: CoursesViewProps) {
 
         <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
           {filteredCourses.map((course) => {
-            const trialLesson = course.lessons.find((l) => l.isTrial)
+            const previewCount = course.lessons.filter((l) =>
+              l.isPreview !== undefined ? Boolean(l.isPreview) : Boolean(l.isTrial)
+            ).length
             return (
               <div
                 key={course.id}
@@ -117,17 +119,19 @@ export function CoursesView({ initialCourses }: CoursesViewProps) {
                     <span>{course.duration}</span>
                   </div>
 
-                  {/* Trial Demo Badge */}
-                  {trialLesson && (
+                  {/* Free Preview Badge */}
+                  {previewCount > 0 && (
                     <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs text-emerald-300 flex items-center justify-between">
                       <span className="flex items-center gap-2">
                         <span className="relative flex size-2">
                           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
                           <span className="relative inline-flex size-2 rounded-full bg-emerald-500"></span>
                         </span>
-                        Free Demo Available
+                        Free Preview Available
                       </span>
-                      <span className="text-[10px] text-slate-400">Lesson 1</span>
+                      <span className="text-[10px] text-slate-300 font-medium">
+                        {previewCount} video{previewCount === 1 ? '' : 's'}
+                      </span>
                     </div>
                   )}
                 </div>

@@ -1,16 +1,31 @@
 import fs from 'fs'
 import path from 'path'
 
+export interface CourseChapter {
+  id: string
+  title: string
+  order: number
+}
+
 export interface CourseLesson {
   id: string
   title: string
   description?: string
   duration: string
   videoUrl?: string
+  chapterId?: string
+  chapterTitle?: string
   order: number
-  isTrial: boolean // Module 6: Exactly one trial video per course
+  isPreview?: boolean // Multiple free preview videos supported per chapter
+  isTrial: boolean // Backward-compatible alias synchronized with isPreview
   isPremium: boolean
   published?: boolean
+}
+
+export function isLessonFreePreview(
+  lesson: Partial<Pick<CourseLesson, 'isPreview' | 'isTrial'>>
+): boolean {
+  return lesson.isPreview !== undefined ? Boolean(lesson.isPreview) : Boolean(lesson.isTrial)
 }
 
 export interface CourseItem {
@@ -29,6 +44,7 @@ export interface CourseItem {
   validityDays: number
   thumbnailUrl: string
   published: boolean
+  chapters?: CourseChapter[]
   lessons: CourseLesson[]
   createdAt?: string
   updatedAt?: string
@@ -66,8 +82,11 @@ export const DEFAULT_COURSES: CourseItem[] = [
         description: 'Deep dive into NIST 800-207 core tenets, implicit trust removal, and continuous authentication.',
         duration: '42 min',
         videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+        chapterId: 'ch_zt_1',
+        chapterTitle: 'Chapter 1: Zero Trust Foundations',
         order: 1,
-        isTrial: true, // FREE TRIAL DEMO
+        isPreview: true,
+        isTrial: true, // FREE PREVIEW
         isPremium: false,
         published: true,
       },
@@ -77,7 +96,10 @@ export const DEFAULT_COURSES: CourseItem[] = [
         description: 'Hardening token lifecycles, refresh token rotation, and Proof-of-Possession tokens.',
         duration: '55 min',
         videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
+        chapterId: 'ch_zt_1',
+        chapterTitle: 'Chapter 1: Zero Trust Foundations',
         order: 2,
+        isPreview: false,
         isTrial: false,
         isPremium: true,
         published: true,
@@ -88,7 +110,10 @@ export const DEFAULT_COURSES: CourseItem[] = [
         description: 'Establishing cryptographically verified identity between heterogeneous microservices.',
         duration: '1h 10 min',
         videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+        chapterId: 'ch_zt_2',
+        chapterTitle: 'Chapter 2: Workload Identity & Micro-segmentation',
         order: 3,
+        isPreview: false,
         isTrial: false,
         isPremium: true,
         published: true,
@@ -99,7 +124,10 @@ export const DEFAULT_COURSES: CourseItem[] = [
         description: 'Hands-on firewall policy automation and zero-trust service mesh configuration.',
         duration: '58 min',
         videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4',
+        chapterId: 'ch_zt_2',
+        chapterTitle: 'Chapter 2: Workload Identity & Micro-segmentation',
         order: 4,
+        isPreview: false,
         isTrial: false,
         isPremium: true,
         published: true,
@@ -263,33 +291,23 @@ export function saveCourse(course: Partial<CourseItem> & { title: string; slug?:
       c.slug.toLowerCase() === normalizedSlug.toLowerCase()
   )
 
-  let lessons =
+  let lessons = (
     course.lessons !== undefined
       ? course.lessons
       : existingIdx >= 0
       ? courses[existingIdx].lessons
       : []
-
-  // ENFORCE MODULE 6 INVARIANT: Exactly one trial video per course
-  // If more than one lesson is marked isTrial, keep only the latest one marked as trial
-  const trialCount = lessons.filter((l) => l.isTrial).length
-  if (trialCount > 1) {
-    let foundFirst = false
-    lessons = lessons.map((l) => {
-      if (l.isTrial) {
-        if (!foundFirst) {
-          foundFirst = true
-          return l
-        }
-        return { ...l, isTrial: false }
-      }
-      return l
-    })
-  } else if (trialCount === 0 && lessons.length > 0) {
-    // If no lesson is marked trial, mark the first lesson as trial demo
-    lessons[0].isTrial = true
-    lessons[0].isPremium = false
-  }
+  ).map((l, idx) => {
+    const preview = isLessonFreePreview(l)
+    return {
+      ...l,
+      chapterTitle: l.chapterTitle || 'Chapter 1: Core Curriculum',
+      order: l.order ?? idx + 1,
+      isPreview: preview,
+      isTrial: preview,
+      isPremium: !preview,
+    }
+  })
 
   let finalCourse: CourseItem
   if (existingIdx >= 0) {

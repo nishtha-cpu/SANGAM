@@ -82,6 +82,24 @@ export const Classes: CollectionConfig = {
       },
     },
     {
+      name: 'isPreview',
+      type: 'checkbox',
+      defaultValue: false,
+      admin: {
+        description: 'Allow non-purchased learners to watch this video as a free preview',
+      },
+    },
+    {
+      name: 'chapterTitle',
+      type: 'text',
+      defaultValue: 'Chapter 1: Core Curriculum',
+    },
+    {
+      name: 'courseSlug',
+      type: 'text',
+      index: true,
+    },
+    {
       name: 'status',
       type: 'select',
       defaultValue: 'ready',

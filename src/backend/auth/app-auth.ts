@@ -40,6 +40,9 @@ export async function getCurrentUser() {
           if (match.mobileNumber !== undefined) devUser.mobileNumber = match.mobileNumber
           if (match.avatar !== undefined) devUser.avatar = match.avatar
           if (match.country !== undefined) devUser.country = match.country
+          if (match.isActive !== undefined) devUser.isActive = match.isActive
+          if (match.enrolledPackages !== undefined) devUser.enrolledPackages = match.enrolledPackages
+          if (match.courseEnrollments !== undefined) devUser.courseEnrollments = match.courseEnrollments
         }
         return devUser
       }
@@ -62,6 +65,9 @@ export async function getCurrentUser() {
           if (docAny.lastName !== undefined) (user as any).lastName = docAny.lastName
           if (docAny.mobileNumber !== undefined) (user as any).mobileNumber = docAny.mobileNumber
           if (docAny.country !== undefined) (user as any).country = docAny.country
+          if (docAny.isActive !== undefined) (user as any).isActive = docAny.isActive
+          if (docAny.enrolledPackages !== undefined) (user as any).enrolledPackages = docAny.enrolledPackages
+          if (docAny.courseEnrollments !== undefined) (user as any).courseEnrollments = docAny.courseEnrollments
           if (docAny.profilePicture && typeof docAny.profilePicture === 'object' && docAny.profilePicture.url) {
             (user as any).avatar = docAny.profilePicture.url
           } else if (docAny.avatar) {
@@ -80,6 +86,9 @@ export async function getCurrentUser() {
           if (match.mobileNumber !== undefined) (user as any).mobileNumber = match.mobileNumber
           if (match.avatar !== undefined) (user as any).avatar = match.avatar
           if (match.country !== undefined) (user as any).country = match.country
+          if (match.isActive !== undefined) (user as any).isActive = match.isActive
+          if (match.enrolledPackages !== undefined) (user as any).enrolledPackages = match.enrolledPackages
+          if (match.courseEnrollments !== undefined) (user as any).courseEnrollments = match.courseEnrollments
         }
       }
     }

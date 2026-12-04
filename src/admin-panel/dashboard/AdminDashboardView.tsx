@@ -695,7 +695,9 @@ export function AdminDashboardView({
                 </thead>
                 <tbody className="divide-y divide-white/5">
                   {coursesList.map((crs) => {
-                    const trialLesson = crs.lessons.find((l) => l.isTrial)
+                    const previewLessons = crs.lessons.filter((l) =>
+                      l.isPreview !== undefined ? Boolean(l.isPreview) : Boolean(l.isTrial)
+                    )
                     return (
                       <tr key={crs.id} className="hover:bg-white/[0.02]">
                         <td className="p-3">
@@ -708,13 +710,13 @@ export function AdminDashboardView({
                         <td className="p-3">
                           <div className="space-y-0.5">
                             <span className="text-white font-medium">{crs.lessons.length} lessons</span>
-                            {trialLesson ? (
+                            {previewLessons.length > 0 ? (
                               <p className="text-[10px] text-emerald-400 flex items-center gap-1">
                                 <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                                Trial: {trialLesson.title.slice(0, 24)}...
+                                {previewLessons.length} Free Preview{previewLessons.length === 1 ? '' : 's'}
                               </p>
                             ) : (
-                              <p className="text-[10px] text-amber-400">No trial video set</p>
+                              <p className="text-[10px] text-amber-400">No free preview set</p>
                             )}
                           </div>
                         </td>

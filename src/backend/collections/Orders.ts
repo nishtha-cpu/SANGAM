@@ -70,7 +70,16 @@ export const Orders: CollectionConfig = {
         { label: 'Foundation ($49 / 3 mos)', value: 'foundation' },
         { label: 'Professional ($129 / 12 mos)', value: 'professional' },
         { label: 'Enterprise (Custom)', value: 'enterprise' },
+        { label: 'Single Course Purchase', value: 'course' },
       ],
+    },
+    {
+      name: 'courseSlug',
+      type: 'text',
+      index: true,
+      admin: {
+        description: 'Purchased course slug for single-course checkout orders',
+      },
     },
     {
       name: 'amount',

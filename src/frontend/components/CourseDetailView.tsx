@@ -3,7 +3,12 @@
 import React, { useState, useEffect, useRef, useTransition } from 'react'
 import Link from 'next/link'
 import { CourseItem, CourseLesson } from '@/backend/repositories/courses'
-import { getLessonPlaybackAccessAction, LessonAccessResult } from '@/backend/actions/course-actions'
+import {
+  getCourseViewerAccessAction,
+  getLessonPlaybackAccessAction,
+  LessonAccessResult,
+} from '@/backend/actions/course-actions'
+import { groupLessonsByChapter, isLessonFreePreview } from '@/backend/courses/access'
 import { recordWatchProgressAction } from '@/backend/actions/video-actions'
 import {
   getCourseProgressAndCertificationAction,
@@ -17,15 +22,23 @@ interface CourseDetailViewProps {
 }
 
 export function CourseDetailView({ course }: CourseDetailViewProps) {
-  // Find initial trial lesson or first lesson
-  const initialTrialLesson = course.lessons.find((l) => l.isTrial) || course.lessons[0]
-  const [selectedLesson, setSelectedLesson] = useState<CourseLesson>(initialTrialLesson)
-  const [accessState, setAccessState] = useState<LessonAccessResult | null>(() => ({
-    allowed: Boolean(initialTrialLesson?.isTrial),
-    isTrial: Boolean(initialTrialLesson?.isTrial),
-    isLocked: !Boolean(initialTrialLesson?.isTrial),
-    videoUrl: initialTrialLesson?.isTrial ? initialTrialLesson.videoUrl : undefined,
-  }))
+  const chapterGroups = groupLessonsByChapter(course.lessons)
+  const previewCount = course.lessons.filter((l) => isLessonFreePreview(l)).length
+  const initialPreviewLesson =
+    course.lessons.find((l) => isLessonFreePreview(l)) || course.lessons[0]
+
+  const [selectedLesson, setSelectedLesson] = useState<CourseLesson>(initialPreviewLesson)
+  const [hasCourseAccess, setHasCourseAccess] = useState(false)
+  const [accessState, setAccessState] = useState<LessonAccessResult | null>(() => {
+    const initialPreview = initialPreviewLesson ? isLessonFreePreview(initialPreviewLesson) : false
+    return {
+      allowed: initialPreview,
+      isPreview: initialPreview,
+      isTrial: initialPreview,
+      isLocked: !initialPreview,
+      videoUrl: initialPreview ? initialPreviewLesson?.videoUrl : undefined,
+    }
+  })
   const [loadingAccess, setLoadingAccess] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
   const [progressSummary, setProgressSummary] = useState<CourseProgressSummary | null>(null)
@@ -42,10 +55,14 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
 
   useEffect(() => {
     refreshCourseProgress()
+    getCourseViewerAccessAction(course.slug)
+      .then((res) => setHasCourseAccess(Boolean(res.hasCourseAccess)))
+      .catch(() => setHasCourseAccess(false))
   }, [course.slug])
 
   // Fetch access permissions whenever selected lesson changes
   useEffect(() => {
+    if (!selectedLesson) return
     let isMounted = true
     setLoadingAccess(true)
 
@@ -56,17 +73,22 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
       .then((res) => {
         if (isMounted) {
           setAccessState(res)
+          if (res.reason === 'enrollment_allowed') {
+            setHasCourseAccess(true)
+          }
           setLoadingAccess(false)
         }
       })
       .catch(() => {
         if (isMounted) {
+          const preview = isLessonFreePreview(selectedLesson)
           setAccessState({
-            allowed: selectedLesson.isTrial,
-            isTrial: selectedLesson.isTrial,
-            isLocked: !selectedLesson.isTrial,
-            reason: selectedLesson.isTrial ? 'trial_allowed' : 'purchase_required',
-            videoUrl: selectedLesson.isTrial ? selectedLesson.videoUrl : undefined,
+            allowed: preview,
+            isPreview: preview,
+            isTrial: preview,
+            isLocked: !preview,
+            reason: preview ? 'trial_allowed' : 'purchase_required',
+            videoUrl: preview ? selectedLesson.videoUrl : undefined,
           })
           setLoadingAccess(false)
         }
@@ -174,22 +196,22 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
                   <p className="text-xs text-slate-400">Verifying lesson access authorization...</p>
                 </div>
               </div>
-            ) : accessState?.allowed ? (
+            ) : accessState?.allowed && accessState.videoUrl ? (
               <div className="relative">
-                {/* Free Trial Banner if this lesson is trial */}
-                {selectedLesson.isTrial && (
+                {/* Free Preview Banner when lesson is a free preview */}
+                {selectedLesson && isLessonFreePreview(selectedLesson) && (
                   <div className="flex items-center justify-between bg-gradient-to-r from-emerald-950/80 to-slate-900 px-4 py-2 border-b border-emerald-500/20 text-xs text-emerald-300">
                     <span className="flex items-center gap-1.5 font-semibold">
                       <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
-                      FREE TRIAL LESSON — Instant Full Preview
+                      FREE PREVIEW VIDEO — Playable Without Purchase
                     </span>
                     <span className="text-[11px] text-slate-400">No payment required</span>
                   </div>
                 )}
-                {/* HTML5 Video Player */}
+                {/* HTML5 Video Player (never falls back to unverified lesson URL) */}
                 <video
                   ref={videoRef}
-                  src={accessState.videoUrl || selectedLesson.videoUrl}
+                  src={accessState.videoUrl}
                   controls
                   className="w-full aspect-video bg-black"
                   onTimeUpdate={handleTimeUpdate}
@@ -217,26 +239,27 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
                     />
                   </svg>
                 </div>
-                <h3 className="text-lg font-bold text-white">Premium Lesson Locked</h3>
+                <h3 className="text-lg font-bold text-white">Video Locked — Purchase Required</h3>
                 <p className="mt-2 max-w-md text-xs leading-relaxed text-slate-400">
-                  <strong className="text-slate-200">"{selectedLesson.title}"</strong> is part of
-                  the premium architecture curriculum. Enroll in this course to unlock all video
-                  lectures, architecture blueprints, scenario quizzes, and certification assessments.
+                  <strong className="text-slate-200">&ldquo;{selectedLesson?.title}&rdquo;</strong> is locked for
+                  non-purchased visitors.{' '}
+                  {accessState?.accessDetail ||
+                    'Purchase this course to unlock all videos across every chapter.'}
                 </p>
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                   <Link
                     href={`/checkout?course=${course.slug}`}
                     className="button-primary text-xs"
                   >
-                    Enroll Now to Unlock ({course.price})
+                    Purchase Course to Unlock All Videos (${course.price})
                   </Link>
-                  {initialTrialLesson && (
+                  {initialPreviewLesson && isLessonFreePreview(initialPreviewLesson) && (
                     <button
                       type="button"
-                      onClick={() => setSelectedLesson(initialTrialLesson)}
+                      onClick={() => setSelectedLesson(initialPreviewLesson)}
                       className="button-secondary text-xs"
                     >
-                      Watch Free Trial Video
+                      Watch Free Preview Video
                     </button>
                   )}
                 </div>
@@ -332,77 +355,102 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
             </div>
           )}
 
-          {/* Course Syllabus / Lesson Playlist */}
+          {/* Course Syllabus / Chapter-Grouped Lesson Playlist */}
           <div className="card p-6">
-            <div className="flex items-center justify-between pb-4 border-b border-white/5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-white/5">
               <div>
-                <h3 className="text-base font-bold text-white">Course Curriculum & Syllabus</h3>
+                <h3 className="text-base font-bold text-white">Course Curriculum &amp; Chapters</h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Click any lesson to preview trial videos or view course topics.
+                  Watch free preview videos immediately, or purchase the course to unlock every chapter.
                 </p>
               </div>
-              <span className="text-xs text-slate-400 font-medium">
-                {course.lessons.filter((l) => l.isTrial).length} Free Demo Lesson Available
+              <span className="text-xs text-emerald-300 font-medium">
+                {hasCourseAccess
+                  ? `All ${course.lessons.length} Videos Unlocked`
+                  : `${previewCount} Free Preview${previewCount === 1 ? '' : 's'} Available`}
               </span>
             </div>
 
-            <div className="mt-4 space-y-2">
-              {course.lessons.map((lesson, index) => {
-                const isSelected = selectedLesson.id === lesson.id
-                return (
-                  <button
-                    key={lesson.id}
-                    type="button"
-                    onClick={() => setSelectedLesson(lesson)}
-                    className={`w-full text-left flex items-center justify-between p-3.5 rounded-xl border transition ${
-                      isSelected
-                        ? 'border-emerald-500/50 bg-emerald-500/10 text-white'
-                        : 'border-white/5 bg-white/[0.02] hover:bg-white/[0.05] text-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`grid size-7 place-items-center rounded-lg text-xs font-bold ${
-                          isSelected
-                            ? 'bg-emerald-400 text-slate-950'
-                            : 'bg-white/5 text-slate-400'
-                        }`}
-                      >
-                        {index + 1}
-                      </span>
-                      <div>
-                        <p className="text-sm font-medium">{lesson.title}</p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">{lesson.duration}</p>
-                      </div>
-                    </div>
+            <div className="mt-4 space-y-5">
+              {chapterGroups.map((chapter) => (
+                <div key={chapter.chapterId} className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                      {chapter.chapterTitle}
+                    </h4>
+                    <span className="text-[11px] text-slate-400">
+                      {hasCourseAccess
+                        ? `${chapter.lessons.length} Unlocked`
+                        : `${chapter.previewCount} of ${chapter.lessons.length} Free Preview`}
+                    </span>
+                  </div>
 
-                    <div className="flex items-center gap-2">
-                      {lesson.isTrial ? (
-                        <span className="badge border-emerald-400/40 bg-emerald-400/10 text-emerald-300 text-[10px] font-semibold uppercase tracking-wider">
-                          FREE TRIAL
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1 text-[11px] text-slate-500">
-                          <svg
-                            className="size-3.5"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                            />
-                          </svg>
-                          Locked
-                        </span>
-                      )}
-                    </div>
-                  </button>
-                )
-              })}
+                  <div className="space-y-2">
+                    {chapter.lessons.map((lesson, index) => {
+                      const isSelected = selectedLesson?.id === lesson.id
+                      const preview = isLessonFreePreview(lesson)
+                      const unlocked = preview || hasCourseAccess
+                      return (
+                        <button
+                          key={lesson.id}
+                          type="button"
+                          onClick={() => setSelectedLesson(lesson)}
+                          className={`w-full text-left flex items-center justify-between p-3.5 rounded-xl border transition ${
+                            isSelected
+                              ? 'border-emerald-500/50 bg-emerald-500/10 text-white'
+                              : 'border-white/5 bg-white/[0.02] hover:bg-white/[0.05] text-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3">
+                            <span
+                              className={`grid size-7 place-items-center rounded-lg text-xs font-bold ${
+                                isSelected
+                                  ? 'bg-emerald-400 text-slate-950'
+                                  : 'bg-white/5 text-slate-400'
+                              }`}
+                            >
+                              {index + 1}
+                            </span>
+                            <div>
+                              <p className="text-sm font-medium">{lesson.title}</p>
+                              <p className="text-[11px] text-slate-400 mt-0.5">{lesson.duration}</p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {preview ? (
+                              <span className="badge border-emerald-400/40 bg-emerald-400/10 text-emerald-300 text-[10px] font-semibold uppercase tracking-wider">
+                                FREE PREVIEW
+                              </span>
+                            ) : unlocked ? (
+                              <span className="badge border-sky-400/30 bg-sky-400/10 text-sky-300 text-[10px] font-semibold uppercase tracking-wider">
+                                UNLOCKED
+                              </span>
+                            ) : (
+                              <span className="flex items-center gap-1 text-[11px] text-slate-500">
+                                <svg
+                                  className="size-3.5"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  viewBox="0 0 24 24"
+                                >
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
+                                  />
+                                </svg>
+                                LOCKED
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>

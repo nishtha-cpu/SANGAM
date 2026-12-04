@@ -6,6 +6,16 @@ const DEV_AUTH_SECRET =
   process.env.DEV_AUTH_SECRET || 'sangam-dev-hmac-secret-2026-auth-fallback-only'
 const DEV_USERS_FILE = path.resolve(process.cwd(), 'scratch/dev-users.json')
 
+export type CourseEnrollmentRecord = {
+  courseSlug: string
+  courseId?: string
+  status: 'active' | 'expired' | 'revoked'
+  enrolledAt?: string
+  expiresAt?: string
+  orderRef?: string
+  orderReference?: string
+}
+
 export type DevUser = {
   id: string
   name: string
@@ -22,6 +32,7 @@ export type DevUser = {
   createdAt: string
   isActive?: boolean
   enrolledPackages?: string[]
+  courseEnrollments?: CourseEnrollmentRecord[]
 }
 
 export type DevSessionUser = {
@@ -36,6 +47,9 @@ export type DevSessionUser = {
   role: 'learner'
   collection: 'users'
   termsAcceptedAt?: string
+  isActive?: boolean
+  enrolledPackages?: string[]
+  courseEnrollments?: CourseEnrollmentRecord[]
 }
 
 export function getDevUsers(): DevUser[] {
@@ -61,6 +75,7 @@ export function updateDevUser(
     country?: string
     isActive?: boolean
     enrolledPackages?: string[]
+    courseEnrollments?: CourseEnrollmentRecord[]
   }
 ): { ok: boolean; user?: DevSessionUser; message?: string } {
   const users = getDevUsers()
@@ -95,6 +110,10 @@ export function updateDevUser(
     users[userIndex].enrolledPackages = updates.enrolledPackages
   }
 
+  if (updates.courseEnrollments !== undefined) {
+    users[userIndex].courseEnrollments = updates.courseEnrollments
+  }
+
   saveDevUsers(users)
 
   const updated = users[userIndex]
@@ -112,6 +131,9 @@ export function updateDevUser(
       role: 'learner',
       collection: 'users',
       termsAcceptedAt: updated.termsAcceptedAt,
+      isActive: updated.isActive,
+      enrolledPackages: updated.enrolledPackages,
+      courseEnrollments: updated.courseEnrollments,
     },
   }
 }

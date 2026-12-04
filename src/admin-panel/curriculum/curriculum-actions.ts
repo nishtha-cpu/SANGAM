@@ -477,8 +477,8 @@ export async function deleteAdminCourseAction(courseId: string): Promise<{ ok: b
 }
 
 /**
- * Server Action: Save lesson with trial uniqueness enforcement (Module 5 & Module 6).
- * Exactly one trial video allowed per course: setting a new trial replaces the previous.
+ * Server Action: Save lesson with multi-preview & chapter support.
+ * Admin can mark 0, 1, 2, or N lessons per chapter as Free Preview.
  */
 export async function saveAdminLessonAction(
   courseId: string,
@@ -499,29 +499,40 @@ export async function saveAdminLessonAction(
 
   const lessons = [...course.lessons]
   const existingIdx = lessons.findIndex((l) => l.id === lessonData.id)
+  const existing = existingIdx >= 0 ? lessons[existingIdx] : undefined
+
+  const previewFlag =
+    lessonData.isPreview !== undefined
+      ? Boolean(lessonData.isPreview)
+      : lessonData.isTrial !== undefined
+        ? Boolean(lessonData.isTrial)
+        : Boolean(existing?.isPreview ?? existing?.isTrial)
+
+  const chapterTitle =
+    String(lessonData.chapterTitle ?? existing?.chapterTitle ?? '').trim() ||
+    'Chapter 1: Core Curriculum'
+  const chapterId =
+    String(lessonData.chapterId ?? existing?.chapterId ?? '').trim() ||
+    `ch_${chapterTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`
 
   const updatedLesson = {
     id: lessonData.id || `lsn_${Date.now()}`,
-    title: lessonData.title,
-    description: lessonData.description || '',
-    duration: lessonData.duration || '15 minutes',
-    videoUrl: lessonData.videoUrl || '',
+    title: lessonData.title ?? existing?.title ?? 'Untitled Lesson',
+    description: lessonData.description ?? existing?.description ?? '',
+    duration: lessonData.duration ?? existing?.duration ?? '15 minutes',
+    videoUrl: lessonData.videoUrl ?? existing?.videoUrl ?? '',
+    chapterId,
+    chapterTitle,
     order:
       lessonData.order !== undefined
         ? Number(lessonData.order)
         : existingIdx >= 0
           ? lessons[existingIdx].order
           : lessons.length + 1,
-    isTrial: Boolean(lessonData.isTrial),
-    isPremium: !Boolean(lessonData.isTrial),
-  }
-
-  // If this lesson is set to trial, ensure all other lessons have isTrial = false (Module 6 invariant)
-  if (updatedLesson.isTrial) {
-    lessons.forEach((l) => {
-      l.isTrial = false
-      l.isPremium = true
-    })
+    isPreview: previewFlag,
+    isTrial: previewFlag,
+    isPremium: !previewFlag,
+    published: lessonData.published !== undefined ? Boolean(lessonData.published) : (existing?.published ?? true),
   }
 
   if (existingIdx >= 0) {
@@ -535,7 +546,7 @@ export async function saveAdminLessonAction(
     lessons,
   })
 
-  return { ok: true, message: 'Lesson saved successfully with trial uniqueness enforced.', course: saved }
+  return { ok: true, message: 'Lesson saved successfully.', course: saved }
 }
 
 /**
@@ -559,11 +570,6 @@ export async function deleteAdminLessonAction(
   }
 
   const updatedLessons = course.lessons.filter((l) => l.id !== lessonId)
-  // Ensure at least one lesson is trial if any lessons remain
-  if (updatedLessons.length > 0 && !updatedLessons.some((l) => l.isTrial)) {
-    updatedLessons[0].isTrial = true
-    updatedLessons[0].isPremium = false
-  }
 
   const saved = saveCourse({
     ...course,

@@ -1,8 +1,8 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { Suspense, useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { PageFrame } from '@frontend/layouts/PageFrame'
 import { Icon } from '@frontend/components/icons'
 import {
@@ -10,15 +10,26 @@ import {
   verifyPaymentAndEnrollAction,
   type CheckoutResult,
 } from '@/backend/actions/order-actions'
+import { getCourseDetailsAction } from '@/backend/actions/course-actions'
+import type { CourseItem } from '@/backend/repositories/courses'
 
 export interface CheckoutViewProps {
   payment?: boolean
 }
 
-export function CheckoutView({ payment = false }: CheckoutViewProps) {
-  const router = useRouter()
+function CheckoutViewContent({ payment = false }: CheckoutViewProps) {
+  const searchParams = useSearchParams()
+  const courseParam = searchParams.get('course')?.trim() || ''
+  const planParam = searchParams.get('plan')?.trim().toLowerCase() || ''
+
   const [isPending, startTransition] = useTransition()
-  const [selectedPackage, setSelectedPackage] = useState<'foundation' | 'professional' | 'enterprise'>('professional')
+  const [selectedPackage, setSelectedPackage] = useState<'foundation' | 'professional' | 'enterprise'>(
+    planParam === 'foundation' || planParam === 'professional' || planParam === 'enterprise'
+      ? planParam
+      : 'professional'
+  )
+  const [courseItem, setCourseItem] = useState<CourseItem | null>(null)
+  const [loadingCourse, setLoadingCourse] = useState(Boolean(courseParam))
   const [coupon, setCoupon] = useState('')
   const [discountPercent, setDiscountPercent] = useState(0)
   const [couponError, setCouponError] = useState('')
@@ -27,7 +38,36 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
   const [paymentSuccessData, setPaymentSuccessData] = useState<{
     invoiceNumber?: string
     transactionReference?: string
+    courseSlug?: string
   } | null>(null)
+
+  useEffect(() => {
+    let active = true
+    if (!courseParam) {
+      setCourseItem(null)
+      setLoadingCourse(false)
+      return
+    }
+    setLoadingCourse(true)
+    getCourseDetailsAction(courseParam)
+      .then((res) => {
+        if (active) {
+          setCourseItem(res)
+          setLoadingCourse(false)
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setCourseItem(null)
+          setLoadingCourse(false)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [courseParam])
+
+  const isCourseCheckout = Boolean(courseParam && courseItem)
 
   const packagePrices: Record<string, number> = {
     foundation: 49,
@@ -35,7 +75,7 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
     enterprise: 499,
   }
 
-  const basePrice = packagePrices[selectedPackage] || 129
+  const basePrice = isCourseCheckout && courseItem ? courseItem.price : packagePrices[selectedPackage] || 129
   const discountAmount = (basePrice * discountPercent) / 100
   const finalPrice = Math.max(0, basePrice - discountAmount)
 
@@ -63,15 +103,15 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
     setCheckoutError('')
     startTransition(async () => {
       try {
-        // Step 1: Create checkout session
-        const sessionRes: CheckoutResult = await createCheckoutSessionAction(selectedPackage)
+        const sessionRes: CheckoutResult = isCourseCheckout && courseItem
+          ? await createCheckoutSessionAction('course', courseItem.slug)
+          : await createCheckoutSessionAction(selectedPackage)
+
         if (!sessionRes.ok || !sessionRes.orderId || !sessionRes.transactionReference) {
           setCheckoutError(sessionRes.message || 'Failed to initialize checkout session.')
           return
         }
 
-        // Step 2: In dev / test mode, automatically simulate successful payment authorization
-        // In live Razorpay mode, Razorpay Modal SDK would open here
         const fakePaymentId = `pay_${Date.now()}`
         const fakeSignature = `dev_sig_${Date.now()}`
 
@@ -80,12 +120,14 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
           razorpayOrderId: sessionRes.orderId,
           razorpayPaymentId: fakePaymentId,
           razorpaySignature: fakeSignature,
+          courseSlug: sessionRes.courseSlug,
         })
 
-        if (verifyRes.ok) {
+        if (verifyRes.ok && verifyRes.enrolled) {
           setPaymentSuccessData({
             invoiceNumber: verifyRes.invoiceNumber,
             transactionReference: sessionRes.transactionReference,
+            courseSlug: verifyRes.courseSlug || sessionRes.courseSlug,
           })
         } else {
           setCheckoutError(verifyRes.message || 'Payment verification failed.')
@@ -97,6 +139,7 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
   }
 
   if (payment || paymentSuccessData) {
+    const unlockedSlug = paymentSuccessData?.courseSlug || (courseItem?.slug ?? '')
     return (
       <PageFrame title="Payment Status" eyebrow="Order confirmation">
         <div className="mx-auto max-w-xl card p-10 text-center">
@@ -105,7 +148,18 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
           </span>
           <h2 className="mt-6 text-2xl font-semibold text-white">Payment Successful</h2>
           <p className="mt-3 text-sm leading-6 text-slate-400">
-            Your <span className="font-semibold text-emerald-300 capitalize">{selectedPackage}</span> package has been activated with instant curriculum access.
+            {unlockedSlug && courseItem ? (
+              <>
+                All chapters and premium videos in{' '}
+                <span className="font-semibold text-emerald-300">{courseItem.title}</span> are now
+                unlocked for your account.
+              </>
+            ) : (
+              <>
+                Your <span className="font-semibold text-emerald-300 capitalize">{selectedPackage}</span>{' '}
+                package has been activated with instant curriculum access.
+              </>
+            )}
           </p>
 
           <div className="my-6 rounded-xl border border-white/8 bg-white/[0.02] p-4 text-left text-xs space-y-2">
@@ -128,9 +182,15 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
           </div>
 
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <Link href="/dashboard" className="button-primary justify-center">
-              Open Dashboard
-            </Link>
+            {unlockedSlug ? (
+              <Link href={`/courses/${unlockedSlug}`} className="button-primary justify-center">
+                Start Watching Unlocked Course
+              </Link>
+            ) : (
+              <Link href="/dashboard" className="button-primary justify-center">
+                Open Dashboard
+              </Link>
+            )}
             <Link href="/profile" className="button-secondary justify-center">
               View Invoices &amp; Profile
             </Link>
@@ -141,45 +201,83 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
   }
 
   return (
-    <PageFrame title="Checkout" eyebrow="Secure package purchase">
+    <PageFrame title="Checkout" eyebrow={isCourseCheckout ? 'Course enrollment checkout' : 'Secure package purchase'}>
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <section className="card p-7">
-          <div className="flex items-center justify-between">
+          {loadingCourse ? (
+            <div className="py-10 text-center text-sm text-slate-400">Loading course checkout details...</div>
+          ) : isCourseCheckout && courseItem ? (
             <div>
-              <h2 className="text-xl font-semibold text-white capitalize">{selectedPackage} Package</h2>
-              <p className="mt-1 text-sm text-slate-400">
-                Full access to case studies, video masterclasses, pattern library, and architecture reviews.
-              </p>
-            </div>
-            <select
-              value={selectedPackage}
-              onChange={(e) => setSelectedPackage(e.target.value as any)}
-              className="rounded-lg border border-white/10 bg-[#071322] px-3 py-1.5 text-xs text-slate-200"
-            >
-              <option value="foundation">Foundation ($49 / 3 mos)</option>
-              <option value="professional">Professional ($129 / 12 mos)</option>
-              <option value="enterprise">Enterprise ($499 / 12 mos)</option>
-            </select>
-          </div>
-
-          <div className="mt-7 grid gap-3 sm:grid-cols-2">
-            {[
-              'Unlimited quiz assessments (QZ-1)',
-              'All interactive security case studies (CS-1)',
-              'All video tutorials & progress tracking (VD-1)',
-              'Threat modeling & pattern library (PL-1)',
-              'Design reviews evaluation with instructor feedback (RE-1)',
-              'Compliant digital tax invoice & certificate (IN-1)',
-            ].map((x) => (
-              <div
-                key={x}
-                className="flex items-center gap-3 rounded-xl bg-white/[.035] p-4 text-xs text-slate-300"
-              >
-                <Icon name="check" className="size-4 shrink-0 text-emerald-300" />
-                <span>{x}</span>
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <span className="text-[11px] font-semibold uppercase tracking-widest text-emerald-300">
+                    Single Course Enrollment
+                  </span>
+                  <h2 className="mt-1 text-xl font-semibold text-white">{courseItem.title}</h2>
+                  <p className="mt-1 text-sm text-slate-400">{courseItem.description}</p>
+                </div>
+                <span className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300">
+                  {courseItem.lessons.length} Videos · {courseItem.validityDays} Days Access
+                </span>
               </div>
-            ))}
-          </div>
+
+              <div className="mt-7 grid gap-3 sm:grid-cols-2">
+                {[
+                  `Unlocks all ${courseItem.lessons.length} videos across every chapter`,
+                  `Valid for ${courseItem.validityDays} days from verified payment`,
+                  'Downloadable lab notes & study patterns included',
+                  'Track completion & earn verified SANGAM certificate',
+                ].map((x) => (
+                  <div
+                    key={x}
+                    className="flex items-center gap-3 rounded-xl bg-white/[.035] p-4 text-xs text-slate-300"
+                  >
+                    <Icon name="check" className="size-4 shrink-0 text-emerald-300" />
+                    <span>{x}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xl font-semibold text-white capitalize">{selectedPackage} Package</h2>
+                  <p className="mt-1 text-sm text-slate-400">
+                    Full access to case studies, video masterclasses, pattern library, and architecture reviews.
+                  </p>
+                </div>
+                <select
+                  value={selectedPackage}
+                  onChange={(e) => setSelectedPackage(e.target.value as any)}
+                  className="rounded-lg border border-white/10 bg-[#071322] px-3 py-1.5 text-xs text-slate-200"
+                >
+                  <option value="foundation">Foundation ($49 / 3 mos)</option>
+                  <option value="professional">Professional ($129 / 12 mos)</option>
+                  <option value="enterprise">Enterprise ($499 / 12 mos)</option>
+                </select>
+              </div>
+
+              <div className="mt-7 grid gap-3 sm:grid-cols-2">
+                {[
+                  'Unlimited quiz assessments (QZ-1)',
+                  'All interactive security case studies (CS-1)',
+                  'All video tutorials & progress tracking (VD-1)',
+                  'Threat modeling & pattern library (PL-1)',
+                  'Design reviews evaluation with instructor feedback (RE-1)',
+                  'Compliant digital tax invoice & certificate (IN-1)',
+                ].map((x) => (
+                  <div
+                    key={x}
+                    className="flex items-center gap-3 rounded-xl bg-white/[.035] p-4 text-xs text-slate-300"
+                  >
+                    <Icon name="check" className="size-4 shrink-0 text-emerald-300" />
+                    <span>{x}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="mt-8 rounded-xl border border-white/5 bg-white/[0.02] p-4">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Security Guarantee</h3>
@@ -193,7 +291,9 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
           <h2 className="font-semibold text-white">Order Summary (PY-2)</h2>
           <div className="mt-6 space-y-3 border-b border-white/8 pb-5 text-sm">
             <div className="flex justify-between text-slate-400">
-              <span className="capitalize">{selectedPackage} Package</span>
+              <span className={isCourseCheckout ? '' : 'capitalize'}>
+                {isCourseCheckout && courseItem ? courseItem.title : `${selectedPackage} Package`}
+              </span>
               <span>${basePrice.toFixed(2)}</span>
             </div>
             {discountPercent > 0 && (
@@ -241,7 +341,7 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
 
           <button
             onClick={handleProceedToPayment}
-            disabled={isPending}
+            disabled={isPending || loadingCourse}
             className="button-primary w-full justify-center disabled:opacity-60"
           >
             {isPending ? 'Processing Secure Payment…' : `Pay $${finalPrice.toFixed(2)} Now`}
@@ -254,5 +354,21 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
         </aside>
       </div>
     </PageFrame>
+  )
+}
+
+export function CheckoutView({ payment = false }: CheckoutViewProps) {
+  return (
+    <Suspense
+      fallback={
+        <PageFrame title="Checkout" eyebrow="Loading checkout">
+          <div className="card p-10 text-center text-sm text-slate-400">
+            Preparing secure checkout...
+          </div>
+        </PageFrame>
+      }
+    >
+      <CheckoutViewContent payment={payment} />
+    </Suspense>
   )
 }
