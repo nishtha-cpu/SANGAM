@@ -29,6 +29,9 @@ export function Footer() {
                 <Link href="/courses" className="hover:text-emerald-300 transition">Explore Courses</Link>
               </li>
               <li>
+                <Link href="/materials" className="hover:text-emerald-300 transition">Learning Materials</Link>
+              </li>
+              <li>
                 <Link href="/plans" className="hover:text-emerald-300 transition">Pricing &amp; Plans</Link>
               </li>
               <li>
@@ -78,7 +81,14 @@ export function Footer() {
 
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/[.06] pt-8 text-xs text-slate-500 sm:flex-row">
           <p>© 2026 SANGAM Learning Platform. All rights reserved.</p>
-          <p>Security by Design · Zero Trust Ready · Hands-on Labs</p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <span>Security by Design · Zero Trust Ready · Hands-on Labs</span>
+            <span className="hidden sm:inline text-white/15">|</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] text-slate-300">
+              <span className="text-slate-500">Powered by</span>
+              <strong className="font-semibold text-emerald-300">SANGAM Architecture Council</strong>
+            </span>
+          </div>
         </div>
       </div>
     </footer>

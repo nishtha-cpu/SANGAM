@@ -1,5 +1,7 @@
 'use server'
 
+import fs from 'fs'
+import path from 'path'
 import config from '@payload-config'
 import { getPayload } from 'payload'
 import { cookies } from 'next/headers'
@@ -438,24 +440,92 @@ export async function updateProfileAction(
     return { ok: false, message: 'Authentication required. Please log in.' }
   }
 
-  const rawName = text(formData, 'name')
-  // Strip any HTML tags or control characters
-  const sanitizedName = rawName.replace(/<[^>]*>?/gm, '').trim()
+  const stripHtml = (v: string) => v.replace(/<[^>]*>?/gm, '').trim()
+
+  const firstName = stripHtml(text(formData, 'firstName'))
+  const lastName = stripHtml(text(formData, 'lastName'))
+  const rawName = stripHtml(text(formData, 'name'))
+  const combinedName = [firstName, lastName].filter(Boolean).join(' ').trim()
+  const sanitizedName = combinedName || rawName
 
   if (sanitizedName.length < 2 || sanitizedName.length > 80) {
-    return { ok: false, message: 'Name must be between 2 and 80 characters.' }
+    return { ok: false, message: 'First/Last name or Full name must be between 2 and 80 characters.' }
   }
 
-  // Security: only allow updating 'name'. Reject/ignore role, collection, id, email changes.
+  const mobileNumber = stripHtml(text(formData, 'mobileNumber'))
+  if (mobileNumber && !/^\+?[0-9\s\-()]{7,20}$/.test(mobileNumber)) {
+    return { ok: false, message: 'Enter a valid mobile number (7–20 digits).' }
+  }
+
+  const countryRaw = stripHtml(text(formData, 'country')).toUpperCase()
+  if (countryRaw && !/^[A-Z]{2}$/.test(countryRaw)) {
+    return { ok: false, message: 'Country must be a 2-letter ISO code (e.g. IN, US).' }
+  }
+
+  const avatarFile = formData.get('profilePicture') as File | null
+  let uploadedMediaId: string | number | undefined
+  let uploadedAvatarUrl: string | undefined
+
+  if (avatarFile && typeof avatarFile.arrayBuffer === 'function' && avatarFile.size > 0) {
+    if (avatarFile.size > 5 * 1024 * 1024) {
+      return { ok: false, message: 'Profile picture must be 5 MB or smaller.' }
+    }
+    const allowedImages = ['image/png', 'image/jpeg', 'image/webp']
+    if (avatarFile.type && !allowedImages.includes(avatarFile.type)) {
+      return { ok: false, message: 'Profile picture must be PNG, JPEG, or WebP.' }
+    }
+
+    const bytes = Buffer.from(await avatarFile.arrayBuffer())
+    const safeName = avatarFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')
+
+    try {
+      const payload = await getPayload({ config })
+      const mediaDoc = await (payload as any).create({
+        collection: 'media',
+        data: { alt: `${sanitizedName} profile picture` },
+        file: {
+          data: bytes,
+          mimetype: avatarFile.type || 'image/png',
+          name: safeName,
+          size: avatarFile.size,
+        },
+        overrideAccess: true,
+      })
+      uploadedMediaId = mediaDoc.id
+      uploadedAvatarUrl = mediaDoc.url
+    } catch {
+      if (process.env.NODE_ENV !== 'production') {
+        const avatarDir = path.resolve(process.cwd(), 'public/uploads/avatars')
+        if (!fs.existsSync(avatarDir)) fs.mkdirSync(avatarDir, { recursive: true })
+        const fileName = `${user.id}-${Date.now()}-${safeName}`
+        fs.writeFileSync(path.join(avatarDir, fileName), bytes)
+        uploadedAvatarUrl = `/uploads/avatars/${fileName}`
+      } else {
+        return { ok: false, message: 'Failed to upload profile picture.' }
+      }
+    }
+  }
+
+  // Security: allowlist only profile fields. Never accept role, collection, id, email, or packages.
+  const updateData: Record<string, any> = {
+    name: sanitizedName,
+    firstName: firstName || sanitizedName.split(' ')[0] || '',
+    lastName: lastName || sanitizedName.split(' ').slice(1).join(' ') || '',
+    mobileNumber,
+    country: countryRaw,
+  }
+  if (uploadedMediaId !== undefined) updateData.profilePicture = uploadedMediaId
+  if (uploadedAvatarUrl !== undefined) updateData.avatar = uploadedAvatarUrl
+
   let updateSucceeded = false
-  let updatedRecord: any = { ...user, name: sanitizedName }
+  let updatedRecord: any = { ...user, ...updateData }
 
   try {
     const payload = await getPayload({ config })
     const updated = await payload.update({
       collection: 'users',
       id: user.id,
-      data: { name: sanitizedName },
+      data: updateData,
       overrideAccess: true,
     })
     if (updated) {
@@ -463,18 +533,25 @@ export async function updateProfileAction(
       updatedRecord = updated
     }
   } catch {
-    // If Payload database is uninitialized or in local dev fallback mode,
-    // persist to the local dev store.
-    const devRes = updateDevUser(user.id, { name: sanitizedName })
-    if (devRes.ok && devRes.user) {
-      updateSucceeded = true
-      updatedRecord = devRes.user
-    } else {
-      // Try by email if id was different
-      const devResByEmail = updateDevUser(user.email, { name: sanitizedName })
-      if (devResByEmail.ok && devResByEmail.user) {
+    if (process.env.NODE_ENV !== 'production') {
+      const devPayload = {
+        name: updateData.name,
+        firstName: updateData.firstName,
+        lastName: updateData.lastName,
+        mobileNumber: updateData.mobileNumber,
+        country: updateData.country,
+        ...(uploadedAvatarUrl ? { avatar: uploadedAvatarUrl } : {}),
+      }
+      const devRes = updateDevUser(user.id, devPayload)
+      if (devRes.ok && devRes.user) {
         updateSucceeded = true
-        updatedRecord = devResByEmail.user
+        updatedRecord = devRes.user
+      } else {
+        const devResByEmail = updateDevUser(user.email, devPayload)
+        if (devResByEmail.ok && devResByEmail.user) {
+          updateSucceeded = true
+          updatedRecord = devResByEmail.user
+        }
       }
     }
   }
@@ -483,20 +560,23 @@ export async function updateProfileAction(
     return { ok: false, message: 'Failed to persist profile updates to database.' }
   }
 
-  // Re-issue session cookie with updated identity claims so subsequent requests reflect the new name
+  // Re-issue session cookie with updated identity claims
   try {
     const updatedToken = signDevToken({
       id: updatedRecord.id || user.id,
       email: updatedRecord.email || user.email,
       name: sanitizedName,
+      firstName: updateData.firstName,
+      lastName: updateData.lastName,
+      mobileNumber: updateData.mobileNumber,
+      avatar: uploadedAvatarUrl || updatedRecord.avatar || (user as any).avatar,
+      country: updateData.country,
       role: 'learner',
       collection: 'users',
       termsAcceptedAt: updatedRecord.termsAcceptedAt || user.termsAcceptedAt,
     })
     await setSessionCookie(updatedToken)
-  } catch {
-    // Session cookie update failure shouldn't fail the operation
-  }
+  } catch {}
 
   return { ok: true, message: 'Profile updated successfully.' }
 }

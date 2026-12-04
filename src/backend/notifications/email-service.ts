@@ -110,7 +110,7 @@ export class NotificationService {
     daysRemaining: number
   ): Promise<EmailDeliveryResult> {
     const subject = `Your SANGAM Subscription expires in ${daysRemaining} days`
-    const body = `Hello ${learnerName},\n\nYour ${packageName} subscription on SANGAM will expire in ${daysRemaining} days.\n\nTo ensure uninterrupted access to recorded classes, architecture assessments, and design review tools, please visit your dashboard to renew your license.\n\nThank you,\nSANGAM Platform Team`
+    const body = `Hello ${learnerName},\n\nYour ${packageName} subscription on SANGAM will expire in ${daysRemaining} days.\n\nTo ensure uninterrupted access to video tutorials, architecture assessments, and design review tools, please visit your dashboard to renew your license.\n\nThank you,\nSANGAM Platform Team`
 
     return this.deliverEmail(to, subject, body)
   }

@@ -166,7 +166,7 @@ export function CheckoutView({ payment = false }: CheckoutViewProps) {
             {[
               'Unlimited quiz assessments (QZ-1)',
               'All interactive security case studies (CS-1)',
-              'All recorded classes & progress tracking (VD-1)',
+              'All video tutorials & progress tracking (VD-1)',
               'Threat modeling & pattern library (PL-1)',
               'Design reviews evaluation with instructor feedback (RE-1)',
               'Compliant digital tax invoice & certificate (IN-1)',

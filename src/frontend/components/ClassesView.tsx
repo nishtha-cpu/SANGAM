@@ -117,7 +117,7 @@ export function ClassesView({ player = false }: ClassesViewProps) {
 
   if (player) {
     return (
-      <PageFrame title="Zero Trust Architecture in Practice" eyebrow="Recorded class (VD-1)">
+      <PageFrame title="Zero Trust Architecture in Practice" eyebrow="Video Tutorial (VD-1)">
         <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
           <div>
             {/* Custom Video Player Container (VD-4) */}
@@ -231,7 +231,7 @@ export function ClassesView({ player = false }: ClassesViewProps) {
           </div>
 
           <aside>
-            <h2 className="mb-4 font-semibold text-white">Related Classes (VD-2)</h2>
+            <h2 className="mb-4 font-semibold text-white">Related Video Tutorials (VD-2)</h2>
             <div className="space-y-3">
               {curriculumClasses.slice(1).map((c) => (
                 <Link
@@ -254,7 +254,7 @@ export function ClassesView({ player = false }: ClassesViewProps) {
   }
 
   return (
-    <PageFrame title="Recorded Classes" eyebrow="Learn from security practitioners">
+    <PageFrame title="Video Tutorials" eyebrow="Learn from security practitioners">
       <div className="mb-7 flex flex-col gap-3 sm:flex-row">
         <label className="relative flex-1">
           <Icon
@@ -265,7 +265,7 @@ export function ClassesView({ player = false }: ClassesViewProps) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="input pl-11"
-            placeholder="Search by class, lecture or instructor (VD-2)"
+            placeholder="Search by tutorial, lecture or instructor (VD-2)"
           />
         </label>
         <select
@@ -273,9 +273,9 @@ export function ClassesView({ player = false }: ClassesViewProps) {
           onChange={(e) => setFilter(e.target.value)}
           className="input sm:w-44"
         >
-          <option>All classes</option>
-          <option>Watched</option>
-          <option>Unwatched</option>
+          <option value="All classes">All tutorials</option>
+          <option value="Watched">Watched</option>
+          <option value="Unwatched">Unwatched</option>
         </select>
         <select
           value={sortOrder}
@@ -321,7 +321,7 @@ export function ClassesView({ player = false }: ClassesViewProps) {
       </div>
       {!list.length && (
         <Empty
-          title="No classes found"
+          title="No video tutorials found"
           text="Try a broader search or clear the selected status filter."
         />
       )}

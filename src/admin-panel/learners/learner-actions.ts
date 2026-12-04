@@ -55,7 +55,7 @@ export async function getLearnersDirectoryAction(): Promise<LearnerDirectoryItem
       name: u.name || 'Anonymous Learner',
       email: u.email,
       role: u.role || 'learner',
-      enrolledPackages: ['professional'],
+      enrolledPackages: Array.isArray(u.enrolledPackages) ? u.enrolledPackages : ['professional'],
       emailVerified: true,
       isActive: u.isActive !== false,
       termsAcceptedAt: u.termsAcceptedAt,
@@ -116,6 +116,30 @@ export async function assignPackageManuallyAction(
       message: `Successfully assigned ${normalizedKey.toUpperCase()} to ${userDoc.email}.`,
     }
   } catch (err: any) {
+    if (process.env.NODE_ENV !== 'production') {
+      const { getDevUsers, updateDevUser } = await import('@/backend/auth/dev-auth')
+      const devUser = getDevUsers().find((u) => u.id === learnerId)
+      if (devUser) {
+        const currentPackages = Array.isArray(devUser.enrolledPackages)
+          ? devUser.enrolledPackages
+          : ['professional']
+        if (currentPackages.includes(normalizedKey)) {
+          return {
+            ok: true,
+            message: `Learner is already enrolled in ${normalizedKey.toUpperCase()}.`,
+          }
+        }
+        const res = updateDevUser(learnerId, {
+          enrolledPackages: [...currentPackages, normalizedKey],
+        })
+        if (res.ok) {
+          return {
+            ok: true,
+            message: `Successfully assigned ${normalizedKey.toUpperCase()} to ${devUser.email}.`,
+          }
+        }
+      }
+    }
     return { ok: false, message: err.message || 'Failed to update learner packages.' }
   }
 }
@@ -161,6 +185,23 @@ export async function revokePackageManuallyAction(
       message: `Revoked ${packageKey.toUpperCase()} from ${userDoc.email}.`,
     }
   } catch (err: any) {
+    if (process.env.NODE_ENV !== 'production') {
+      const { getDevUsers, updateDevUser } = await import('@/backend/auth/dev-auth')
+      const devUser = getDevUsers().find((u) => u.id === learnerId)
+      if (devUser) {
+        const currentPackages = Array.isArray(devUser.enrolledPackages)
+          ? devUser.enrolledPackages
+          : ['professional']
+        const updated = currentPackages.filter((p) => p !== packageKey.toLowerCase())
+        const res = updateDevUser(learnerId, { enrolledPackages: updated })
+        if (res.ok) {
+          return {
+            ok: true,
+            message: `Revoked ${packageKey.toUpperCase()} from ${devUser.email}.`,
+          }
+        }
+      }
+    }
     return { ok: false, message: err.message || 'Failed to revoke package.' }
   }
 }

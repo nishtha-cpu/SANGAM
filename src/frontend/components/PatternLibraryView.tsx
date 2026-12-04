@@ -7,6 +7,12 @@ import { securityPatterns } from '@frontend/data/curriculum'
 
 export function PatternLibraryView() {
   const [query, setQuery] = useState('')
+  const [selectedCategory, setSelectedCategory] = useState('All categories')
+  const [activePattern, setActivePattern] = useState<{
+    category: string
+    name: string
+    description: string
+  } | null>(null)
 
   const all = securityPatterns
     .flatMap(([category, items]) =>
@@ -19,7 +25,11 @@ export function PatternLibraryView() {
             : 'A proven security architecture approach with practical implementation guidance.',
       })),
     )
-    .filter((x) => x.name.toLowerCase().includes(query.toLowerCase()))
+    .filter(
+      (x) =>
+        (selectedCategory === 'All categories' || x.category === selectedCategory) &&
+        x.name.toLowerCase().includes(query.toLowerCase()),
+    )
 
   return (
     <PageFrame title="Pattern Library" eyebrow="Reusable security building blocks">
@@ -36,10 +46,16 @@ export function PatternLibraryView() {
             placeholder="Search security patterns"
           />
         </label>
-        <select className="input">
-          <option>All categories</option>
+        <select
+          className="input"
+          value={selectedCategory}
+          onChange={(e) => setSelectedCategory(e.target.value)}
+        >
+          <option value="All categories">All categories</option>
           {securityPatterns.map((p) => (
-            <option key={p[0]}>{p[0]}</option>
+            <option key={p[0]} value={p[0]}>
+              {p[0]}
+            </option>
           ))}
         </select>
       </div>
@@ -61,12 +77,56 @@ export function PatternLibraryView() {
                 implementation-ready.
               </p>
             </div>
-            <button className="mt-6 flex items-center gap-2 text-xs font-semibold text-emerald-300">
+            <button
+              type="button"
+              onClick={() => setActivePattern(p)}
+              className="mt-6 flex items-center gap-2 text-xs font-semibold text-emerald-300 hover:text-emerald-200"
+            >
               View implementation guide <Icon name="arrow" className="size-3.5" />
             </button>
           </article>
         ))}
       </div>
+
+      {activePattern && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4">
+          <div className="card max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  {activePattern.category}
+                </p>
+                <h3 className="mt-1 text-lg font-bold text-white">{activePattern.name}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActivePattern(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-sm leading-relaxed text-slate-300">{activePattern.description}</p>
+            <div className="rounded-xl border border-white/10 bg-white/[0.02] p-4 space-y-2 text-xs text-slate-300">
+              <p>
+                <strong className="text-white">Control Placement:</strong> Enforce at trust boundary ingress and service-to-service policy enforcement points.
+              </p>
+              <p>
+                <strong className="text-white">Verification Criteria:</strong> Automated audit logs, least-privilege scoping, and fail-closed defaults.
+              </p>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setActivePattern(null)}
+                className="button-secondary text-xs"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </PageFrame>
   )
 }

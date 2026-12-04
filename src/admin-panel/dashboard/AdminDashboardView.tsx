@@ -33,6 +33,10 @@ import { CourseManagementModal } from '@/admin-panel/curriculum/CourseManagement
 import { LessonManagementModal } from '@/admin-panel/curriculum/LessonManagementModal'
 import { QuizBuilderModal } from '@/admin-panel/quizzes/QuizBuilderModal'
 import { QuizPreviewModal } from '@/admin-panel/quizzes/QuizPreviewModal'
+import {
+  AdminContentModulesPanel,
+  GovernanceSettingsPanel,
+} from '@/admin-panel/content/ContentGovernancePanels'
 import type { CourseItem, CourseLesson } from '@/backend/repositories/courses'
 import type { QuizRecord } from '@/backend/repositories/quizzes'
 import {
@@ -131,7 +135,18 @@ export function AdminDashboardView({
   const [newTestimonialCompany, setNewTestimonialCompany] = useState('')
   const [newTestimonialContent, setNewTestimonialContent] = useState('')
 
-  // Listen to hash changes for sidebar navigation
+  // Sync activeTab with URL hash and browser history (hashchange + popstate)
+  const navigateToTab = (tab: TabType, updateHistory = true) => {
+    setActiveTab(tab)
+    if (updateHistory && typeof window !== 'undefined') {
+      const targetUrl = tab === 'overview' ? '/admin-dashboard' : `/admin-dashboard#${tab}`
+      const currentUrl = window.location.pathname + window.location.hash
+      if (currentUrl !== targetUrl) {
+        window.history.pushState(null, '', targetUrl)
+      }
+    }
+  }
+
   useEffect(() => {
     function handleHash() {
       const hash = window.location.hash.replace('#', '')
@@ -143,7 +158,11 @@ export function AdminDashboardView({
     }
     handleHash()
     window.addEventListener('hashchange', handleHash)
-    return () => window.removeEventListener('hashchange', handleHash)
+    window.addEventListener('popstate', handleHash)
+    return () => {
+      window.removeEventListener('hashchange', handleHash)
+      window.removeEventListener('popstate', handleHash)
+    }
   }, [])
 
   // Lazy-load panel data when tab changes
@@ -242,6 +261,9 @@ export function AdminDashboardView({
       const res = await deleteAdminCourseAction(courseId)
       setActionMessage({ text: res.message, ok: res.ok })
       if (res.ok) {
+        if (selectedCourseForLessons?.id === courseId) {
+          setSelectedCourseForLessons(null)
+        }
         const updated = await getAdminCoursesAction()
         setCoursesList(updated)
       }
@@ -318,17 +340,23 @@ export function AdminDashboardView({
   }
 
   const handleEditQuiz = async (quizItem: AdminQuizItem) => {
-    const details = await getAdminQuizDetailsAction(quizItem.id)
+    setActionMessage(null)
+    const details = await getAdminQuizDetailsAction(quizItem.id || quizItem.slug)
     if (details) {
       setEditingQuiz(details)
       setShowQuizModal(true)
+    } else {
+      setActionMessage({ text: 'Unable to load quiz details for editing.', ok: false })
     }
   }
 
   const handlePreviewQuiz = async (quizItem: AdminQuizItem) => {
-    const details = await getAdminQuizDetailsAction(quizItem.id)
+    setActionMessage(null)
+    const details = await getAdminQuizDetailsAction(quizItem.id || quizItem.slug)
     if (details) {
       setPreviewingQuiz(details)
+    } else {
+      setActionMessage({ text: 'Unable to load quiz details for preview.', ok: false })
     }
   }
 
@@ -452,14 +480,14 @@ export function AdminDashboardView({
     },
     {
       title: 'Total Revenue',
-      value: `$${analyticsData?.totalRevenue || 129}.00`,
-      secondary: `${analyticsData?.paidOrdersCount || 1} paid subscriptions`,
+      value: `$${analyticsData?.totalRevenue ?? 0}.00`,
+      secondary: `${analyticsData?.paidOrdersCount ?? 0} paid subscriptions`,
       icon: 'lock' as const,
       color: 'teal',
     },
     {
       title: 'Security Patterns',
-      value: counts.patterns || 12,
+      value: counts.patterns ?? 0,
       secondary: 'Zero Trust controls',
       icon: 'shield' as const,
       color: 'teal',
@@ -467,7 +495,13 @@ export function AdminDashboardView({
   ]
 
   return (
-    <AdminDashboardLayout admin={admin} telemetryAvailable={telemetryAvailable} counts={counts}>
+    <AdminDashboardLayout
+      admin={admin}
+      telemetryAvailable={telemetryAvailable}
+      activeSection={activeTab}
+      onSelectSection={(section) => navigateToTab(section as TabType)}
+      counts={counts}
+    >
       <div className="space-y-6">
         {/* Navigation Tab Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
@@ -483,10 +517,8 @@ export function AdminDashboardView({
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => {
-                  setActiveTab(tab.id as TabType)
-                  window.location.hash = tab.id
-                }}
+                type="button"
+                onClick={() => navigateToTab(tab.id as TabType)}
                 className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
                   activeTab === tab.id
                     ? 'bg-amber-400 text-black shadow-lg shadow-amber-400/20'
@@ -595,7 +627,7 @@ export function AdminDashboardView({
               <div className="card p-6">
                 <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
                   <h3 className="font-semibold text-white">Recent Learner Registrations</h3>
-                  <button onClick={() => setActiveTab('learners')} className="text-xs text-amber-300 hover:underline">
+                  <button type="button" onClick={() => navigateToTab('learners')} className="text-xs text-amber-300 hover:underline">
                     View directory →
                   </button>
                 </div>
@@ -648,6 +680,7 @@ export function AdminDashboardView({
 
             {/* Courses Table */}
             <div className="card overflow-hidden">
+              <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-white/8 bg-white/[0.02] text-slate-400">
                   <tr>
@@ -727,24 +760,26 @@ export function AdminDashboardView({
                   })}
                 </tbody>
               </table>
+              </div>
             </div>
 
-            {/* Standalone Video Classes (AD-1) */}
+            {/* Standalone Video Tutorials (AD-1) */}
             <div className="pt-4 border-t border-white/10 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-bold text-white">Individual Lecture Masterclasses (AD-1)</h3>
-                  <p className="text-xs text-slate-400">Manage individual recorded masterclass videos.</p>
+                  <h3 className="text-sm font-bold text-white">Individual Video Tutorials (AD-1)</h3>
+                  <p className="text-xs text-slate-400">Manage individual video tutorial lectures.</p>
                 </div>
                 <button
                   onClick={() => setShowAddClassModal(true)}
                   className="button-secondary text-xs"
                 >
-                  + Add Standalone Class
+                  + Add Video Tutorial
                 </button>
               </div>
 
               <div className="card overflow-hidden">
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-white/8 bg-white/[0.02] text-slate-400">
                     <tr>
@@ -786,6 +821,7 @@ export function AdminDashboardView({
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
 
@@ -839,6 +875,9 @@ export function AdminDashboardView({
                 </form>
               </div>
             )}
+
+            {/* Case Studies, Learning Materials, Folders & File Uploads */}
+            <AdminContentModulesPanel onNotify={(msg) => setActionMessage(msg)} />
           </div>
         )}
 
@@ -874,6 +913,7 @@ export function AdminDashboardView({
             </div>
 
             <div className="card overflow-hidden">
+              <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-white/8 bg-white/[0.02] text-slate-400">
                   <tr>
@@ -940,6 +980,7 @@ export function AdminDashboardView({
                     ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         )}
@@ -966,6 +1007,7 @@ export function AdminDashboardView({
             </div>
 
             <div className="card overflow-hidden">
+              <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-white/8 bg-white/[0.02] text-slate-400">
                   <tr>
@@ -1061,6 +1103,7 @@ export function AdminDashboardView({
                     ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         )}
@@ -1085,6 +1128,7 @@ export function AdminDashboardView({
             </div>
 
             <div className="card overflow-hidden">
+              <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-white/8 bg-white/[0.02] text-slate-400">
                   <tr>
@@ -1140,12 +1184,14 @@ export function AdminDashboardView({
                     ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
         )}
 
         {/* 6. ANALYTICS & REPORTING TAB (AN-1, AN-2) */}
-        {activeTab === 'analytics' && analyticsData && (
+        {activeTab === 'analytics' && (
+          analyticsData ? (
           <div className="space-y-6">
             <div>
               <h2 className="text-lg font-bold text-white">Business &amp; Learning Analytics (AN-1, AN-2)</h2>
@@ -1178,6 +1224,11 @@ export function AdminDashboardView({
               </div>
             </div>
           </div>
+          ) : (
+            <div className="card p-8 text-center text-xs text-slate-400">
+              Loading platform analytics telemetry...
+            </div>
+          )
         )}
 
         {/* 7. MARKETING & SITE CONTENT TAB (AD-8, WS-5, WS-10) */}
@@ -1241,6 +1292,9 @@ export function AdminDashboardView({
                 ))}
               </div>
             </div>
+
+            {/* Governance, Certification Thresholds & Country Visibility */}
+            <GovernanceSettingsPanel onNotify={(msg) => setActionMessage(msg)} />
 
             {/* Modal for adding testimonial */}
             {showAddTestimonialModal && (

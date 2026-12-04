@@ -1,12 +1,14 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { PageFrame } from '@frontend/layouts/PageFrame'
 import { Icon } from '@frontend/components/icons'
 import { InfoCard } from '@frontend/components/InfoCard'
 import { Empty } from '@frontend/components/Empty'
 import { curriculumCases } from '@frontend/data/curriculum'
+import { getPublicCaseStudiesAction } from '@/backend/actions/content-actions'
+import type { AdminCaseStudyItem } from '@/admin-panel/content/content-actions'
 
 export interface CasesViewProps {
   detail?: boolean
@@ -15,12 +17,40 @@ export interface CasesViewProps {
 export function CasesView({ detail = false }: CasesViewProps) {
   const [query, setQuery] = useState('')
   const [difficulty, setDifficulty] = useState('All difficulties')
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest')
+  const [dynamicCases, setDynamicCases] = useState<AdminCaseStudyItem[] | null>(null)
 
-  const list = curriculumCases.filter(
+  useEffect(() => {
+    if (detail) return
+    getPublicCaseStudiesAction()
+      .then((res) => {
+        if (Array.isArray(res) && res.length > 0) setDynamicCases(res)
+      })
+      .catch(() => {})
+  }, [detail])
+
+  const sourceList = dynamicCases
+    ? dynamicCases.map((c) => ({
+        title: c.title,
+        category: c.domain,
+        difficulty: c.difficulty,
+        mode: c.businessRequirements.length > 0 ? 'Architecture scenario' : 'Design from scratch',
+        href:
+          c.slug === 'saas-billing'
+            ? '/case-studies/saas-billing'
+            : c.slug === 'secure-customer-portal'
+            ? '/case-studies/secure-customer-portal'
+            : `/case-studies/${c.slug}`,
+        description: c.description,
+      }))
+    : curriculumCases
+
+  const filtered = sourceList.filter(
     (c) =>
-      c.title.toLowerCase().includes(query.toLowerCase()) &&
+      `${c.title} ${c.description} ${c.category}`.toLowerCase().includes(query.toLowerCase()) &&
       (difficulty === 'All difficulties' || c.difficulty === difficulty),
   )
+  const list = sortOrder === 'oldest' ? [...filtered].reverse() : filtered
 
   if (detail) {
     return (
@@ -104,12 +134,17 @@ export function CasesView({ detail = false }: CasesViewProps) {
           className="input"
         >
           <option>All difficulties</option>
+          <option>Beginner</option>
           <option>Intermediate</option>
           <option>Advanced</option>
         </select>
-        <select className="input">
-          <option>Newest to Oldest</option>
-          <option>Oldest to Newest</option>
+        <select
+          value={sortOrder}
+          onChange={(e) => setSortOrder(e.target.value as 'newest' | 'oldest')}
+          className="input"
+        >
+          <option value="newest">Newest to Oldest</option>
+          <option value="oldest">Oldest to Newest</option>
         </select>
       </div>
       <div className="space-y-3">

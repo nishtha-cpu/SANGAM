@@ -122,7 +122,12 @@ export function LessonManagementModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onDeleteLesson(lesson.id)}
+                    onClick={() => {
+                      if (editingLessonId === lesson.id) {
+                        handleResetForm()
+                      }
+                      onDeleteLesson(lesson.id)
+                    }}
                     className="px-2 py-1 rounded bg-rose-500/10 text-[11px] text-rose-300 hover:bg-rose-500/20"
                   >
                     Delete

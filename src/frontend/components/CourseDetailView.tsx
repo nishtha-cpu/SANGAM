@@ -1,10 +1,15 @@
 'use client'
 
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useTransition } from 'react'
 import Link from 'next/link'
 import { CourseItem, CourseLesson } from '@/backend/repositories/courses'
 import { getLessonPlaybackAccessAction, LessonAccessResult } from '@/backend/actions/course-actions'
 import { recordWatchProgressAction } from '@/backend/actions/video-actions'
+import {
+  getCourseProgressAndCertificationAction,
+  issueCertificateAction,
+  type CourseProgressSummary,
+} from '@/backend/actions/certification-actions'
 import { Icon } from '@frontend/components/icons'
 
 interface CourseDetailViewProps {
@@ -23,7 +28,21 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
   }))
   const [loadingAccess, setLoadingAccess] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [progressSummary, setProgressSummary] = useState<CourseProgressSummary | null>(null)
+  const [certFeedback, setCertFeedback] = useState<{ text: string; ok: boolean } | null>(null)
+  const [savingProgress, startSavingProgress] = useTransition()
+  const [issuingCert, startIssuingCert] = useTransition()
   const videoRef = useRef<HTMLVideoElement>(null)
+
+  const refreshCourseProgress = () => {
+    getCourseProgressAndCertificationAction(course.slug)
+      .then((res) => setProgressSummary(res))
+      .catch(() => {})
+  }
+
+  useEffect(() => {
+    refreshCourseProgress()
+  }, [course.slug])
 
   // Fetch access permissions whenever selected lesson changes
   useEffect(() => {
@@ -63,17 +82,47 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
     if (!videoRef.current) return
     const current = Math.floor(videoRef.current.currentTime)
     const duration = Math.floor(videoRef.current.duration) || 1
-    const completed = current >= duration * 0.9
+    const completed = current >= duration * 0.8
 
     // Periodically record every 15 seconds or upon completion
     if (current > 0 && (current % 15 === 0 || completed)) {
       recordWatchProgressAction({
-        classSlug: course.slug,
+        classSlug: `${course.slug}:${selectedLesson.id}`,
         secondsWatched: current,
         lastPositionSeconds: current,
         completed,
-      }).catch(() => {})
+      })
+        .then(() => {
+          if (completed) refreshCourseProgress()
+        })
+        .catch(() => {})
     }
+  }
+
+  const handleMarkLessonComplete = () => {
+    setCertFeedback(null)
+    startSavingProgress(async () => {
+      const res = await recordWatchProgressAction({
+        classSlug: `${course.slug}:${selectedLesson.id}`,
+        secondsWatched: 600,
+        lastPositionSeconds: 600,
+        completed: true,
+      })
+      if (res.ok) {
+        refreshCourseProgress()
+      } else {
+        setCertFeedback({ text: res.message, ok: false })
+      }
+    })
+  }
+
+  const handleClaimCertificate = () => {
+    setCertFeedback(null)
+    startIssuingCert(async () => {
+      const res = await issueCertificateAction(course.slug)
+      setCertFeedback({ text: res.message, ok: res.ok })
+      if (res.ok) refreshCourseProgress()
+    })
   }
 
   return (
@@ -206,9 +255,29 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
                     {selectedLesson.title}
                   </h3>
                 </div>
-                <span className="text-xs text-slate-400 font-mono">
-                  {selectedLesson.duration}
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-slate-400 font-mono">
+                    {selectedLesson.duration}
+                  </span>
+                  {accessState?.allowed && (
+                    <button
+                      type="button"
+                      onClick={handleMarkLessonComplete}
+                      disabled={savingProgress}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                        progressSummary?.completedLessonIds.includes(selectedLesson.id)
+                          ? 'border-emerald-400/40 bg-emerald-400/15 text-emerald-300'
+                          : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                      }`}
+                    >
+                      {progressSummary?.completedLessonIds.includes(selectedLesson.id)
+                        ? '✓ Completed'
+                        : savingProgress
+                        ? 'Saving…'
+                        : 'Mark Lesson Completed'}
+                    </button>
+                  )}
+                </div>
               </div>
               <p className="mt-2 text-xs text-slate-400 leading-relaxed">
                 {selectedLesson.description ||
@@ -216,6 +285,52 @@ export function CourseDetailView({ course }: CourseDetailViewProps) {
               </p>
             </div>
           </div>
+
+          {/* Course Progress & Certification Bar */}
+          {progressSummary && (
+            <div className="card p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-white">Course Completion &amp; Certification</h3>
+                  <p className="text-[11px] text-slate-400">
+                    {progressSummary.completedLessons} of {progressSummary.totalLessons} lessons completed ({progressSummary.completionPercent}%) • Required: {progressSummary.requiredCompletionPercent}%
+                  </p>
+                </div>
+                {progressSummary.certificate ? (
+                  <span className="badge border-emerald-400/40 bg-emerald-400/15 text-emerald-300 font-mono text-[10px]">
+                    CERTIFIED: {progressSummary.certificate.certificateCode}
+                  </span>
+                ) : progressSummary.eligible ? (
+                  <button
+                    type="button"
+                    onClick={handleClaimCertificate}
+                    disabled={issuingCert}
+                    className="button-primary text-xs !py-1.5 !px-3"
+                  >
+                    {issuingCert ? 'Issuing…' : 'Claim Certificate'}
+                  </button>
+                ) : (
+                  <span className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-semibold text-amber-300">
+                    {progressSummary.eligibilityReason === 'pending_rule_confirmation'
+                      ? 'Quiz Rule Pending Approval'
+                      : 'In Progress'}
+                  </span>
+                )}
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full bg-emerald-400 transition-all"
+                  style={{ width: `${progressSummary.completionPercent}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-slate-400">{progressSummary.message}</p>
+              {certFeedback && (
+                <p className={`text-xs ${certFeedback.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
+                  {certFeedback.text}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Course Syllabus / Lesson Playlist */}
           <div className="card p-6">

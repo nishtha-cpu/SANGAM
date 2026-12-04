@@ -8,12 +8,22 @@ import { Icon } from '@frontend/components/icons'
 import { logoutAction, updateProfileAction, deleteAccountAction } from '@/backend/actions/auth-actions'
 import { getLearnerOrdersAction } from '@/backend/actions/order-actions'
 import { getLearnerQuizHistoryAction, type QuizAttemptRecord } from '@/backend/actions/quiz-actions'
+import {
+  getLearnerOverviewMetricsAction,
+  issueCertificateAction,
+  type LearnerOverviewMetrics,
+} from '@/backend/actions/certification-actions'
 
 export interface ProfileViewProps {
   settings?: boolean
   user?: {
     id?: string
     name?: string
+    firstName?: string
+    lastName?: string
+    mobileNumber?: string
+    avatar?: string
+    country?: string
     email?: string
     role?: string
     enrolledPackages?: string[]
@@ -24,31 +34,51 @@ export function ProfileView({ settings = false, user }: ProfileViewProps) {
   const [loggingOut, startLogout] = useTransition()
   const [updating, startUpdate] = useTransition()
   const [deleting, startDelete] = useTransition()
+  const [claimingCert, startClaimCert] = useTransition()
   const router = useRouter()
 
+  const initialParts = (user?.name || '').trim().split(/\s+/).filter(Boolean)
   const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'sessions' | 'privacy'>('profile')
-  const [name, setName] = useState(user?.name || '')
+  const [firstName, setFirstName] = useState(user?.firstName || initialParts[0] || '')
+  const [lastName, setLastName] = useState(
+    user?.lastName || (initialParts.length > 1 ? initialParts.slice(1).join(' ') : '')
+  )
+  const [mobileNumber, setMobileNumber] = useState(user?.mobileNumber || '')
+  const [country, setCountry] = useState(user?.country || '')
+  const [avatarUrl, setAvatarUrl] = useState(user?.avatar || '')
+  const [avatarPreview, setAvatarPreview] = useState(user?.avatar || '')
   const [email] = useState(user?.email || '')
   const [statusMessage, setStatusMessage] = useState<{ text: string; ok: boolean } | null>(null)
-  
+  const [certMessage, setCertMessage] = useState<{ text: string; ok: boolean } | null>(null)
+
   useEffect(() => {
-    if (user?.name) {
-      setName(user.name)
+    const parts = (user?.name || '').trim().split(/\s+/).filter(Boolean)
+    if (user?.firstName !== undefined) setFirstName(user.firstName)
+    else if (parts[0]) setFirstName(parts[0])
+    if (user?.lastName !== undefined) setLastName(user.lastName)
+    else if (parts.length > 1) setLastName(parts.slice(1).join(' '))
+    if (user?.mobileNumber !== undefined) setMobileNumber(user.mobileNumber)
+    if (user?.country !== undefined) setCountry(user.country)
+    if (user?.avatar !== undefined) {
+      setAvatarUrl(user.avatar)
+      setAvatarPreview(user.avatar)
     }
-  }, [user?.name])
-  
+  }, [user?.name, user?.firstName, user?.lastName, user?.mobileNumber, user?.country, user?.avatar])
+
   // Real database states
   const [orders, setOrders] = useState<any[]>([])
   const [quizAttempts, setQuizAttempts] = useState<QuizAttemptRecord[]>([])
+  const [metrics, setMetrics] = useState<LearnerOverviewMetrics | null>(null)
   const [loadingData, setLoadingData] = useState(true)
 
   useEffect(() => {
     let isMounted = true
     async function fetchLearnerData() {
       try {
-        const [ordersRes, quizRes] = await Promise.all([
+        const [ordersRes, quizRes, metricsRes] = await Promise.all([
           getLearnerOrdersAction(),
           getLearnerQuizHistoryAction(),
+          getLearnerOverviewMetricsAction(),
         ])
         if (isMounted) {
           if (Array.isArray(ordersRes)) {
@@ -59,6 +89,7 @@ export function ProfileView({ settings = false, user }: ProfileViewProps) {
           if (Array.isArray(quizRes)) {
             setQuizAttempts(quizRes)
           }
+          setMetrics(metricsRes)
         }
       } catch (err) {
         console.error('Failed to load profile data:', err)
@@ -71,6 +102,18 @@ export function ProfileView({ settings = false, user }: ProfileViewProps) {
       isMounted = false
     }
   }, [])
+
+  const handleClaimCertificate = (courseSlug: string) => {
+    setCertMessage(null)
+    startClaimCert(async () => {
+      const res = await issueCertificateAction(courseSlug)
+      setCertMessage({ text: res.message, ok: res.ok })
+      if (res.ok) {
+        const refreshed = await getLearnerOverviewMetricsAction()
+        setMetrics(refreshed)
+      }
+    })
+  }
 
   const handleUpdateProfile = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -108,12 +151,14 @@ export function ProfileView({ settings = false, user }: ProfileViewProps) {
     }
   }
 
+  const combinedFullName = [firstName, lastName].filter(Boolean).join(' ').trim()
+
   if (settings) {
     return (
       <PageFrame
         title="Account Settings"
         eyebrow="Preferences & security"
-        user={user ? { ...user, name: name || user.name } : undefined}
+        user={user ? { ...user, name: combinedFullName || user.name } : undefined}
       >
         <div className="grid gap-5 lg:grid-cols-[240px_1fr]">
           <nav className="card h-fit p-3">
@@ -139,7 +184,9 @@ export function ProfileView({ settings = false, user }: ProfileViewProps) {
             {activeTab === 'profile' && (
               <section className="card p-7">
                 <h2 className="text-lg font-semibold text-white">Profile Information (UP-1)</h2>
-                <p className="mt-1 text-xs text-slate-400">Update your account name and personal details.</p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Manage your first and last name, mobile number, country, and profile picture.
+                </p>
                 {statusMessage && (
                   <div
                     className={`mt-4 rounded-lg p-3 text-xs ${
@@ -149,21 +196,81 @@ export function ProfileView({ settings = false, user }: ProfileViewProps) {
                     {statusMessage.text}
                   </div>
                 )}
-                <form onSubmit={handleUpdateProfile} className="mt-5 space-y-4">
+                <form onSubmit={handleUpdateProfile} className="mt-5 space-y-5">
+                  <div className="flex flex-wrap items-center gap-4">
+                    {avatarPreview ? (
+                      <img
+                        src={avatarPreview}
+                        alt="Profile preview"
+                        className="size-16 rounded-full object-cover border border-emerald-400/40"
+                      />
+                    ) : (
+                      <div className="grid size-16 place-items-center rounded-full bg-gradient-to-br from-emerald-300 to-cyan-500 text-lg font-bold text-[#06111f]">
+                        {(combinedFullName || email || 'L').slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="space-y-1">
+                      <label className="block text-xs font-medium text-slate-300">
+                        Profile Picture (PNG, JPEG, WebP · max 5 MB)
+                        <input
+                          name="profilePicture"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0]
+                            if (f) setAvatarPreview(URL.createObjectURL(f))
+                          }}
+                          className="mt-1.5 block text-xs text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-white/20"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field">
-                      Full name
+                      First name
                       <input
-                        name="name"
+                        name="firstName"
                         className="input"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
+                        value={firstName}
+                        onChange={(e) => setFirstName(e.target.value)}
                         required
                       />
                     </label>
                     <label className="field">
-                      Email address
+                      Last name
+                      <input
+                        name="lastName"
+                        className="input"
+                        value={lastName}
+                        onChange={(e) => setLastName(e.target.value)}
+                      />
+                    </label>
+                    <label className="field">
+                      Email ID
                       <input className="input opacity-60 cursor-not-allowed" value={email} readOnly disabled />
+                    </label>
+                    <label className="field">
+                      Mobile number
+                      <input
+                        name="mobileNumber"
+                        type="tel"
+                        className="input"
+                        placeholder="+91 98765 43210"
+                        value={mobileNumber}
+                        onChange={(e) => setMobileNumber(e.target.value)}
+                      />
+                    </label>
+                    <label className="field sm:col-span-2">
+                      Country (ISO-2 code, e.g. IN, US, GB)
+                      <input
+                        name="country"
+                        maxLength={2}
+                        className="input uppercase"
+                        placeholder="IN"
+                        value={country}
+                        onChange={(e) => setCountry(e.target.value.toUpperCase())}
+                      />
                     </label>
                   </div>
                   <button type="submit" disabled={updating} className="button-primary mt-2">
@@ -230,7 +337,7 @@ export function ProfileView({ settings = false, user }: ProfileViewProps) {
     )
   }
 
-  const displayName = name || user?.name || (email ? email.split('@')[0] : 'Learner')
+  const displayName = combinedFullName || user?.name || (email ? email.split('@')[0] : 'Learner')
   const initials = displayName
     .split(' ')
     .filter(Boolean)
@@ -247,11 +354,21 @@ export function ProfileView({ settings = false, user }: ProfileViewProps) {
     >
       <div className="grid gap-6 lg:grid-cols-[310px_1fr]">
         <aside className="card p-7 text-center">
-          <div className="mx-auto grid size-24 place-items-center rounded-full bg-gradient-to-br from-emerald-300 to-cyan-500 text-2xl font-bold text-[#06111f]">
-            {initials}
-          </div>
+          {avatarUrl ? (
+            <img
+              src={avatarUrl}
+              alt={displayName}
+              className="mx-auto size-24 rounded-full object-cover border-2 border-emerald-400/40"
+            />
+          ) : (
+            <div className="mx-auto grid size-24 place-items-center rounded-full bg-gradient-to-br from-emerald-300 to-cyan-500 text-2xl font-bold text-[#06111f]">
+              {initials}
+            </div>
+          )}
           <h2 className="mt-5 text-xl font-semibold text-white">{displayName}</h2>
-          <p className="mt-1 text-sm text-slate-500">{email || user?.email}</p>
+          <p className="mt-1 text-sm text-slate-400">{email || user?.email}</p>
+          {mobileNumber && <p className="mt-1 text-xs text-slate-500">{mobileNumber}</p>}
+          {country && <p className="mt-0.5 text-[11px] text-slate-500">Region: {country}</p>}
           <div className="mt-3 flex justify-center gap-1.5 flex-wrap">
             {(user?.enrolledPackages || ['professional']).map((pkg) => (
               <span key={pkg} className="rounded bg-emerald-400/10 px-2 py-0.5 text-[11px] font-semibold uppercase text-emerald-300">
@@ -279,18 +396,84 @@ export function ProfileView({ settings = false, user }: ProfileViewProps) {
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-3">
             <div className="card p-5">
-              <p className="text-2xl font-semibold text-emerald-300">64%</p>
-              <p className="mt-1 text-xs text-slate-500">Learning progress</p>
+              <p className="text-2xl font-semibold text-emerald-300">
+                {loadingData ? '—' : `${metrics?.overallProgressPercent ?? 0}%`}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Course completion ({metrics?.completedLessonsCount ?? 0}/{metrics?.totalLessonsCount ?? 0} lessons)
+              </p>
             </div>
             <div className="card p-5">
-              <p className="text-2xl font-semibold text-emerald-300">{quizAttempts.length > 0 ? quizAttempts.length : '8'}</p>
+              <p className="text-2xl font-semibold text-emerald-300">
+                {loadingData ? '—' : metrics?.completedQuizzesCount ?? quizAttempts.length}
+              </p>
               <p className="mt-1 text-xs text-slate-500">Quizzes completed (UP-6)</p>
             </div>
             <div className="card p-5">
-              <p className="text-2xl font-semibold text-emerald-300">3</p>
+              <p className="text-2xl font-semibold text-emerald-300">
+                {loadingData ? '—' : metrics?.designReviewsCount ?? 0}
+              </p>
               <p className="mt-1 text-xs text-slate-500">Design reviews (UP-7)</p>
             </div>
           </div>
+
+          {/* Course Progress & Certification Eligibility */}
+          <section className="card p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold text-white">Course Progress &amp; Certification</h3>
+              <Link href="/courses" className="text-xs text-emerald-300 hover:underline">
+                Browse courses →
+              </Link>
+            </div>
+            {certMessage && (
+              <div
+                className={`rounded-lg p-3 text-xs ${
+                  certMessage.ok
+                    ? 'border border-emerald-500/20 bg-emerald-500/10 text-emerald-300'
+                    : 'border border-amber-500/20 bg-amber-500/10 text-amber-200'
+                }`}
+              >
+                {certMessage.text}
+              </div>
+            )}
+            <div className="space-y-3">
+              {(metrics?.courseProgress || []).map((cp) => (
+                <div key={cp.courseSlug} className="rounded-xl border border-white/8 bg-white/[0.02] p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Link href={`/courses/${cp.courseSlug}`} className="text-xs font-semibold text-white hover:text-emerald-300">
+                      {cp.courseTitle}
+                    </Link>
+                    <span className="text-xs font-semibold text-emerald-300">
+                      {cp.completionPercent}% ({cp.completedLessons}/{cp.totalLessons} lessons)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-emerald-400 transition-all"
+                      style={{ width: `${cp.completionPercent}%` }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400">
+                    <span>{cp.message}</span>
+                    {cp.certificate ? (
+                      <span className="rounded bg-emerald-400/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-300">
+                        Certified: {cp.certificate.certificateCode}
+                      </span>
+                    ) : cp.eligible ? (
+                      <button
+                        type="button"
+                        onClick={() => handleClaimCertificate(cp.courseSlug)}
+                        disabled={claimingCert}
+                        className="rounded-lg bg-emerald-400 px-3 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-50"
+                      >
+                        {claimingCert ? 'Issuing…' : 'Claim Certificate'}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
 
           {/* Real Quiz History (UP-6) */}
           <section className="card p-6">

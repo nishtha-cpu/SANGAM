@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { Icon } from '@/app/(frontend)/components/icons'
@@ -10,6 +10,8 @@ import type { AdminUser } from '@admin-panel/auth/admin-auth'
 export interface AdminDashboardLayoutProps {
   admin: AdminUser
   telemetryAvailable?: boolean
+  activeSection?: string
+  onSelectSection?: (section: string) => void
   counts?: {
     learners?: number
     activeLearners?: number
@@ -25,6 +27,7 @@ export interface AdminDashboardLayoutProps {
 
 interface NavItem {
   label: string
+  section: string
   href: string
   icon: string
   active?: boolean
@@ -33,9 +36,26 @@ interface NavItem {
   highlightBadge?: boolean
 }
 
+const HASH_SECTIONS = new Set([
+  'curriculum',
+  'quizzes',
+  'orders',
+  'learners',
+  'analytics',
+  'marketing',
+])
+
+function resolveHashSection(): string {
+  if (typeof window === 'undefined') return 'overview'
+  const hash = window.location.hash.replace('#', '')
+  return HASH_SECTIONS.has(hash) ? hash : 'overview'
+}
+
 export function AdminDashboardLayout({
   admin,
   telemetryAvailable = false,
+  activeSection,
+  onSelectSection,
   counts = {},
   children,
 }: AdminDashboardLayoutProps) {
@@ -43,6 +63,24 @@ export function AdminDashboardLayout({
   const pathname = usePathname()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
+  const [hashSection, setHashSection] = useState<string>('overview')
+
+  useEffect(() => {
+    const syncSection = () => {
+      setHashSection(resolveHashSection())
+    }
+    syncSection()
+    window.addEventListener('hashchange', syncSection)
+    window.addEventListener('popstate', syncSection)
+    return () => {
+      window.removeEventListener('hashchange', syncSection)
+      window.removeEventListener('popstate', syncSection)
+    }
+  }, [pathname])
+
+  const currentSection = pathname.startsWith('/admin-dashboard/reviews')
+    ? 'reviews'
+    : activeSection || hashSection
 
   const safeCounts = {
     learners: counts.learners ?? 0,
@@ -63,27 +101,46 @@ export function AdminDashboardLayout({
     })
   }
 
+  const handleNavClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    item: NavItem
+  ) => {
+    setMobileMenuOpen(false)
+    if (item.section === 'reviews') return
+
+    if (pathname === '/admin-dashboard' && onSelectSection) {
+      e.preventDefault()
+      onSelectSection(item.section)
+    }
+  }
+
   const navItems: NavItem[] = [
     {
       label: 'Overview',
+      section: 'overview',
       href: '/admin-dashboard',
       icon: 'grid',
-      active: pathname === '/admin-dashboard',
+      active: pathname === '/admin-dashboard' && currentSection === 'overview',
     },
     {
       label: 'Classes & Curriculum',
+      section: 'curriculum',
       href: '/admin-dashboard#curriculum',
       icon: 'video',
       count: safeCounts.classes,
+      active: pathname === '/admin-dashboard' && currentSection === 'curriculum',
     },
     {
       label: 'Quizzes',
+      section: 'quizzes',
       href: '/admin-dashboard#quizzes',
       icon: 'book',
       count: safeCounts.quizzes,
+      active: pathname === '/admin-dashboard' && currentSection === 'quizzes',
     },
     {
       label: 'Student Reviews',
+      section: 'reviews',
       href: '/admin-dashboard/reviews',
       icon: 'spark',
       count: safeCounts.pendingReviews,
@@ -93,25 +150,33 @@ export function AdminDashboardLayout({
     },
     {
       label: 'Orders & Plans',
+      section: 'orders',
       href: '/admin-dashboard#orders',
       icon: 'lock',
       count: safeCounts.orders,
+      active: pathname === '/admin-dashboard' && currentSection === 'orders',
     },
     {
       label: 'Learner Directory',
+      section: 'learners',
       href: '/admin-dashboard#learners',
       icon: 'user',
       count: safeCounts.learners,
+      active: pathname === '/admin-dashboard' && currentSection === 'learners',
     },
     {
       label: 'Platform Analytics',
+      section: 'analytics',
       href: '/admin-dashboard#analytics',
       icon: 'monitor',
+      active: pathname === '/admin-dashboard' && currentSection === 'analytics',
     },
     {
       label: 'Marketing & Site Content',
+      section: 'marketing',
       href: '/admin-dashboard#marketing',
       icon: 'spark',
+      active: pathname === '/admin-dashboard' && currentSection === 'marketing',
     },
   ]
 
@@ -160,6 +225,7 @@ export function AdminDashboardLayout({
                 <Link
                   key={item.label}
                   href={item.href}
+                  onClick={(e) => handleNavClick(e, item)}
                   className={`group flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-medium transition ${
                     item.active
                       ? 'bg-amber-400/10 font-semibold text-amber-300'
@@ -273,10 +339,10 @@ export function AdminDashboardLayout({
                 <Link
                   key={item.label}
                   href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
+                  onClick={(e) => handleNavClick(e, item)}
                   className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-medium ${
                     item.active
-                      ? 'bg-amber-400/10 text-amber-300'
+                      ? 'bg-amber-400/10 font-semibold text-amber-300'
                       : 'text-slate-400 hover:bg-white/5 hover:text-white'
                   }`}
                 >

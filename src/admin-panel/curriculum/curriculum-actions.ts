@@ -1,7 +1,58 @@
 'use server'
 
+import fs from 'fs'
+import path from 'path'
 import { getPayloadClient } from '@/backend/repositories/payload'
 import { getAdminUser } from '@/admin-panel/auth/admin-auth'
+
+const DEV_CLASSES_FILE = path.resolve(process.cwd(), 'scratch/dev-classes.json')
+
+const STARTER_CLASSES: AdminClassItem[] = [
+  {
+    id: 'cls_zero_trust',
+    title: 'Zero Trust Architecture in Practice',
+    slug: 'zero-trust',
+    instructor: 'Dr. Maya Chen',
+    duration: '52 minutes',
+    section: 'Identity & Access Architecture',
+    status: 'ready',
+    isPremium: true,
+    description: 'Continuous verification, micro-segmentation, and policy enforcement points.',
+  },
+  {
+    id: 'cls_cloud_landing',
+    title: 'Designing Secure Cloud Landing Zones',
+    slug: 'cloud-landing-zones',
+    instructor: 'Marcus Lee',
+    duration: '1h 06 min',
+    section: 'Cloud Security Architecture',
+    status: 'ready',
+    isPremium: false,
+    description: 'Build secure cloud foundations with policy, logging, and automated guardrails.',
+  },
+]
+
+function getDevClasses(): AdminClassItem[] {
+  try {
+    if (fs.existsSync(DEV_CLASSES_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(DEV_CLASSES_FILE, 'utf8'))
+      if (Array.isArray(parsed)) return parsed
+    }
+  } catch { }
+
+  try {
+    const dir = path.dirname(DEV_CLASSES_FILE)
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(DEV_CLASSES_FILE, JSON.stringify(STARTER_CLASSES, null, 2), 'utf8')
+  } catch { }
+  return STARTER_CLASSES
+}
+
+function saveDevClasses(classes: AdminClassItem[]): void {
+  const dir = path.dirname(DEV_CLASSES_FILE)
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(DEV_CLASSES_FILE, JSON.stringify(classes, null, 2), 'utf8')
+}
 
 export type AdminClassItem = {
   id: string
@@ -45,7 +96,7 @@ export async function getAdminClassesAction(): Promise<AdminClassItem[]> {
       overrideAccess: true,
     })
 
-    if (result.docs.length > 0) {
+    if (Array.isArray(result.docs)) {
       return result.docs.map((doc: any) => ({
         id: String(doc.id),
         title: doc.title,
@@ -60,33 +111,13 @@ export async function getAdminClassesAction(): Promise<AdminClassItem[]> {
         updatedAt: doc.updatedAt,
       }))
     }
-  } catch {}
+  } catch { }
 
-  // Starter catalog fallback
-  return [
-    {
-      id: 'cls_zero_trust',
-      title: 'Zero Trust Architecture in Practice',
-      slug: 'zero-trust',
-      instructor: 'Dr. Maya Chen',
-      duration: '52 minutes',
-      section: 'Identity & Access Architecture',
-      status: 'ready',
-      isPremium: true,
-      description: 'Continuous verification, micro-segmentation, and policy enforcement points.',
-    },
-    {
-      id: 'cls_cloud_landing',
-      title: 'Designing Secure Cloud Landing Zones',
-      slug: 'cloud-landing-zones',
-      instructor: 'Marcus Lee',
-      duration: '1h 06 min',
-      section: 'Cloud Security Architecture',
-      status: 'ready',
-      isPremium: false,
-      description: 'Build secure cloud foundations with policy, logging, and automated guardrails.',
-    },
-  ]
+  if (process.env.NODE_ENV !== 'production') {
+    // Starter catalog fallback (local dev store)
+    return getDevClasses()
+  }
+  return []
 }
 
 /**
@@ -152,6 +183,30 @@ export async function createOrUpdateClassAction(params: {
     }
     return { ok: true, message: 'Class saved successfully.' }
   } catch (err: any) {
+    if (process.env.NODE_ENV !== 'production') {
+      const classes = getDevClasses()
+      const idx = id ? classes.findIndex((c) => c.id === id) : -1
+      const item: AdminClassItem = {
+        id: idx >= 0 ? classes[idx].id : `cls_${Date.now()}`,
+        title,
+        slug,
+        instructor,
+        duration: duration || '45 minutes',
+        section: section || 'Security Architecture',
+        description,
+        videoUrl,
+        isPremium: Boolean(isPremium),
+        status: 'ready',
+        updatedAt: new Date().toISOString(),
+      }
+      if (idx >= 0) {
+        classes[idx] = item
+      } else {
+        classes.unshift(item)
+      }
+      saveDevClasses(classes)
+      return { ok: true, message: 'Class saved successfully.' }
+    }
     return { ok: false, message: err.message || 'Failed to save class.' }
   }
 }
@@ -174,6 +229,15 @@ export async function deleteClassAction(classId: string): Promise<{ ok: boolean;
     })
     return { ok: true, message: 'Class deleted successfully.' }
   } catch (err: any) {
+    if (process.env.NODE_ENV !== 'production') {
+      const classes = getDevClasses()
+      const filtered = classes.filter((c) => c.id !== classId)
+      if (filtered.length !== classes.length) {
+        saveDevClasses(filtered)
+        return { ok: true, message: 'Class deleted successfully.' }
+      }
+      return { ok: false, message: 'Class not found.' }
+    }
     return { ok: false, message: err.message || 'Failed to delete class.' }
   }
 }
@@ -193,7 +257,7 @@ export async function getAdminQuizzesAction(): Promise<AdminQuizItem[]> {
       overrideAccess: true,
     })
 
-    if (result.docs.length > 0) {
+    if (Array.isArray(result.docs)) {
       return result.docs.map((doc: any) => ({
         id: String(doc.id),
         title: doc.title,
@@ -206,22 +270,25 @@ export async function getAdminQuizzesAction(): Promise<AdminQuizItem[]> {
         updatedAt: doc.updatedAt,
       }))
     }
-  } catch {}
+  } catch { }
 
-  // Fallback to local quizzes repository (Module 5 & QZ)
-  const { getAllQuizzes } = await import('@/backend/repositories/quizzes')
-  const localQuizzes = getAllQuizzes()
-  return localQuizzes.map((q) => ({
-    id: q.id,
-    title: q.title,
-    slug: q.slug,
-    domain: q.domain,
-    difficulty: q.difficulty,
-    passingScore: q.passingScore,
-    questionCount: q.questions.length,
-    published: q.published,
-    updatedAt: q.updatedAt,
-  }))
+  if (process.env.NODE_ENV !== 'production') {
+    // Fallback to local quizzes repository (Module 5 & QZ)
+    const { getAllQuizzes } = await import('@/backend/repositories/quizzes')
+    const localQuizzes = getAllQuizzes()
+    return localQuizzes.map((q) => ({
+      id: q.id,
+      title: q.title,
+      slug: q.slug,
+      domain: q.domain,
+      difficulty: q.difficulty,
+      passingScore: q.passingScore,
+      questionCount: q.questions.length,
+      published: q.published,
+      updatedAt: q.updatedAt,
+    }))
+  }
+  return []
 }
 
 /**
@@ -233,8 +300,46 @@ export async function getAdminQuizDetailsAction(idOrSlug: string) {
 
   const { getAllQuizzes } = await import('@/backend/repositories/quizzes')
   const quizzes = getAllQuizzes()
-  const match = quizzes.find((q) => q.id === idOrSlug || q.slug.toLowerCase() === idOrSlug.toLowerCase())
-  return match || null
+  const match = quizzes.find(
+    (q) => q.id === idOrSlug || q.slug.toLowerCase() === idOrSlug.toLowerCase()
+  )
+  if (match) return match
+
+  try {
+    const payload = await getPayloadClient()
+    const doc = await (payload as any).findByID({
+      collection: 'quizzes',
+      id: idOrSlug,
+      overrideAccess: true,
+    })
+    if (doc) {
+      return {
+        id: String(doc.id),
+        title: doc.title,
+        slug: doc.slug,
+        domain: doc.domain || 'Security Architecture',
+        difficulty: doc.difficulty || 'Intermediate',
+        durationMinutes: doc.durationMinutes || 20,
+        passingScore: doc.passingScore || 80,
+        attemptLimit: doc.attemptLimit || 3,
+        published: Boolean(doc.published),
+        questions: Array.isArray(doc.questions)
+          ? doc.questions.map((q: any, idx: number) => ({
+            id: String(q.id || `q_${idx}`),
+            question: q.question || '',
+            options: Array.isArray(q.options)
+              ? q.options.map((o: any) => (typeof o === 'string' ? o : o.text || ''))
+              : ['', ''],
+            correctAnswer: Number(q.correctAnswer) || 0,
+            marks: Number(q.marks) || 10,
+            explanation: q.explanation || '',
+          }))
+          : [],
+      }
+    }
+  } catch { }
+
+  return null
 }
 
 /**
@@ -401,7 +506,12 @@ export async function saveAdminLessonAction(
     description: lessonData.description || '',
     duration: lessonData.duration || '15 minutes',
     videoUrl: lessonData.videoUrl || '',
-    order: Number(lessonData.order) || lessons.length + 1,
+    order:
+      lessonData.order !== undefined
+        ? Number(lessonData.order)
+        : existingIdx >= 0
+          ? lessons[existingIdx].order
+          : lessons.length + 1,
     isTrial: Boolean(lessonData.isTrial),
     isPremium: !Boolean(lessonData.isTrial),
   }

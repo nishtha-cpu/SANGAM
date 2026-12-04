@@ -1,7 +1,27 @@
 'use server'
 
+import fs from 'fs'
+import path from 'path'
 import { getPayloadClient } from '@/backend/repositories/payload'
 import { getAdminUser } from '@/admin-panel/auth/admin-auth'
+
+const DEV_ORDERS_FILE = path.resolve(process.cwd(), 'scratch/dev-orders.json')
+
+function getDevOrders(): any[] {
+  try {
+    if (fs.existsSync(DEV_ORDERS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(DEV_ORDERS_FILE, 'utf8'))
+      if (Array.isArray(parsed)) return parsed
+    }
+  } catch {}
+  return []
+}
+
+function saveDevOrders(orders: any[]): void {
+  const dir = path.dirname(DEV_ORDERS_FILE)
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(DEV_ORDERS_FILE, JSON.stringify(orders, null, 2), 'utf8')
+}
 
 export type AdminOrderRecord = {
   id: string
@@ -34,7 +54,7 @@ export async function getAllOrdersAdminAction(): Promise<AdminOrderRecord[]> {
       overrideAccess: true,
     })
 
-    if (result.docs.length > 0) {
+    if (Array.isArray(result.docs)) {
       return result.docs.map((doc: any) => {
         const learnerObj = typeof doc.learner === 'object' ? doc.learner : null
         return {
@@ -54,21 +74,41 @@ export async function getAllOrdersAdminAction(): Promise<AdminOrderRecord[]> {
     }
   } catch {}
 
-  return [
-    {
-      id: 'ord_sample_01',
-      transactionReference: 'SGM-LIVE-TX889',
-      invoiceNumber: 'INV-2026-0042',
-      learnerName: 'Alex Rivera',
-      learnerEmail: 'alex@example.com',
-      packageName: 'professional',
-      amount: 129,
-      currency: 'USD',
-      paymentStatus: 'paid',
-      subscriptionStatus: 'active',
-      createdAt: new Date().toISOString(),
-    },
-  ]
+  if (process.env.NODE_ENV !== 'production') {
+    const devOrders = getDevOrders()
+    if (devOrders.length > 0) {
+      return devOrders.map((doc: any) => ({
+        id: String(doc.id || doc.transactionReference),
+        transactionReference: doc.transactionReference,
+        invoiceNumber: doc.invoiceNumber,
+        learnerName: doc.learnerName || 'Enrolled Learner',
+        learnerEmail: doc.learnerEmail || 'learner@sangam.security',
+        packageName: doc.package || doc.packageName || 'Professional',
+        amount: Number(doc.amount) || 0,
+        currency: doc.currency || 'USD',
+        paymentStatus: doc.paymentStatus || 'paid',
+        subscriptionStatus: doc.subscriptionStatus || 'active',
+        createdAt: doc.createdAt || new Date().toISOString(),
+      }))
+    }
+    return [
+      {
+        id: 'ord_sample_01',
+        transactionReference: 'SGM-LIVE-TX889',
+        invoiceNumber: 'INV-2026-0042',
+        learnerName: 'Alex Rivera',
+        learnerEmail: 'alex@example.com',
+        packageName: 'professional',
+        amount: 129,
+        currency: 'USD',
+        paymentStatus: 'paid',
+        subscriptionStatus: 'active',
+        createdAt: new Date().toISOString(),
+      },
+    ]
+  }
+
+  return []
 }
 
 /**
@@ -96,6 +136,27 @@ export async function refundOrCancelOrderAction(
 
     return { ok: true, message: 'Order marked as refunded and subscription cancelled.' }
   } catch (err: any) {
+    if (process.env.NODE_ENV !== 'production') {
+      const devOrders = getDevOrders()
+      const idx = devOrders.findIndex(
+        (o: any) => String(o.id) === orderId || o.transactionReference === orderId
+      )
+      if (idx >= 0) {
+        devOrders[idx] = {
+          ...devOrders[idx],
+          paymentStatus: 'refunded',
+          subscriptionStatus: 'cancelled',
+        }
+        saveDevOrders(devOrders)
+        return { ok: true, message: 'Order marked as refunded and subscription cancelled.' }
+      }
+      if (orderId === 'ord_sample_01') {
+        return {
+          ok: false,
+          message: 'Sample preview order cannot be refunded because no live database order exists.',
+        }
+      }
+    }
     return { ok: false, message: err.message || 'Failed to update order.' }
   }
 }

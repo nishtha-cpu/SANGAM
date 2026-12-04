@@ -9,6 +9,11 @@ const DEV_USERS_FILE = path.resolve(process.cwd(), 'scratch/dev-users.json')
 export type DevUser = {
   id: string
   name: string
+  firstName?: string
+  lastName?: string
+  mobileNumber?: string
+  avatar?: string
+  country?: string
   email: string
   hash: string
   salt: string
@@ -16,12 +21,18 @@ export type DevUser = {
   termsAcceptedAt: string
   createdAt: string
   isActive?: boolean
+  enrolledPackages?: string[]
 }
 
 export type DevSessionUser = {
   id: string
   email: string
   name: string
+  firstName?: string
+  lastName?: string
+  mobileNumber?: string
+  avatar?: string
+  country?: string
   role: 'learner'
   collection: 'users'
   termsAcceptedAt?: string
@@ -41,7 +52,16 @@ export function getDevUsers(): DevUser[] {
 
 export function updateDevUser(
   idOrEmail: string,
-  updates: { name?: string; isActive?: boolean }
+  updates: {
+    name?: string
+    firstName?: string
+    lastName?: string
+    mobileNumber?: string
+    avatar?: string
+    country?: string
+    isActive?: boolean
+    enrolledPackages?: string[]
+  }
 ): { ok: boolean; user?: DevSessionUser; message?: string } {
   const users = getDevUsers()
   const normalizedKey = idOrEmail.toLowerCase().trim()
@@ -61,8 +81,18 @@ export function updateDevUser(
     users[userIndex].name = trimmed
   }
 
+  if (updates.firstName !== undefined) users[userIndex].firstName = updates.firstName
+  if (updates.lastName !== undefined) users[userIndex].lastName = updates.lastName
+  if (updates.mobileNumber !== undefined) users[userIndex].mobileNumber = updates.mobileNumber
+  if (updates.avatar !== undefined) users[userIndex].avatar = updates.avatar
+  if (updates.country !== undefined) users[userIndex].country = updates.country
+
   if (updates.isActive !== undefined) {
     users[userIndex].isActive = updates.isActive
+  }
+
+  if (updates.enrolledPackages !== undefined) {
+    users[userIndex].enrolledPackages = updates.enrolledPackages
   }
 
   saveDevUsers(users)
@@ -74,6 +104,11 @@ export function updateDevUser(
       id: updated.id,
       email: updated.email,
       name: updated.name,
+      firstName: updated.firstName,
+      lastName: updated.lastName,
+      mobileNumber: updated.mobileNumber,
+      avatar: updated.avatar,
+      country: updated.country,
       role: 'learner',
       collection: 'users',
       termsAcceptedAt: updated.termsAcceptedAt,

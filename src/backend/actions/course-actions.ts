@@ -7,6 +7,11 @@ import {
   type CourseLesson,
 } from '../repositories/courses'
 import { getCurrentUser } from '../auth/app-auth'
+import {
+  getPlatformSettingsAction,
+  isContentVisibleForCountry,
+  resolveViewerCountry,
+} from './platform-actions'
 
 export interface LessonAccessResult {
   allowed: boolean
@@ -18,9 +23,17 @@ export interface LessonAccessResult {
 }
 
 /**
- * Public action: Retrieve all published courses for exploration (Module 4, Module 6).
+ * Public action: Retrieve all published courses for exploration (Module 4, Module 6),
+ * respecting configured country visibility policy.
  */
 export async function getPublicCoursesAction(): Promise<CourseItem[]> {
+  const [settings, viewerCountry] = await Promise.all([
+    getPlatformSettingsAction(),
+    resolveViewerCountry(),
+  ])
+  const visible = await isContentVisibleForCountry('inherit', '', settings, viewerCountry)
+  if (!visible) return []
+
   const all = getAllCourses()
   return all.filter((c) => c.published)
 }
@@ -29,6 +42,13 @@ export async function getPublicCoursesAction(): Promise<CourseItem[]> {
  * Public action: Retrieve details for a specific course by slug.
  */
 export async function getCourseDetailsAction(slug: string): Promise<CourseItem | null> {
+  const [settings, viewerCountry] = await Promise.all([
+    getPlatformSettingsAction(),
+    resolveViewerCountry(),
+  ])
+  const visible = await isContentVisibleForCountry('inherit', '', settings, viewerCountry)
+  if (!visible) return null
+
   const course = getCourseBySlug(slug)
   if (!course || !course.published) return null
   return course

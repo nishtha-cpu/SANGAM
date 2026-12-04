@@ -1,8 +1,43 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { QuizRecord, QuizQuestionItem } from '@/backend/repositories/quizzes'
+function parseQuizCsv(csvText: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let inQuotes = false
 
+  for (let i = 0; i < csvText.length; i++) {
+    const char = csvText[i]
+
+    if (char === '"') {
+      if (inQuotes && csvText[i + 1] === '"') {
+        field += '"'
+        i++
+      } else {
+        inQuotes = !inQuotes
+      }
+    } else if (char === ',' && !inQuotes) {
+      row.push(field.trim())
+      field = ''
+    } else if ((char === '\n' || char === '\r') && !inQuotes) {
+      row.push(field.trim())
+      if (row.some(cell => cell !== '')) rows.push(row)
+      row = []
+      field = ''
+
+      if (char === '\r' && csvText[i + 1] === '\n') i++
+    } else {
+      field += char
+    }
+  }
+
+  row.push(field.trim())
+  if (row.some(cell => cell !== '')) rows.push(row)
+
+  return rows
+}
 interface QuizBuilderModalProps {
   quiz?: QuizRecord | null
   onClose: () => void
@@ -21,20 +56,96 @@ export function QuizBuilderModal({ quiz, onClose, onSave, isPending }: QuizBuild
   const [passingScore, setPassingScore] = useState(quiz?.passingScore || 80)
   const [attemptLimit, setAttemptLimit] = useState(quiz?.attemptLimit || 3)
   const [published, setPublished] = useState(quiz?.published !== undefined ? quiz.published : true)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const handleCsvImport = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
 
+    const reader = new FileReader()
+
+    reader.onload = (e) => {
+      const csvText = String(e.target?.result || '')
+      const rows = parseQuizCsv(csvText)
+      const headers = rows[0]?.map(header => header.trim().toLowerCase()) ?? []
+
+      const requiredHeaders = ['question', 'option1', 'option2', 'correctanswer']
+
+      if (!requiredHeaders.every(header => headers.includes(header))) {
+        alert('Invalid CSV format. Please check the required column headings.')
+        return
+      }
+
+      const getColumn = (row: string[], name: string) => {
+        const index = headers.indexOf(name)
+        return index >= 0 ? (row[index] ?? '').trim() : ''
+      }
+
+      const importedQuestions: QuizQuestionItem[] = []
+
+      for (const [index, row] of rows.slice(1).entries()) {
+        const question = getColumn(row, 'question')
+
+        const options = ['option1', 'option2', 'option3', 'option4']
+          .map(column => getColumn(row, column))
+          .filter(Boolean)
+
+        const answer = getColumn(row, 'correctanswer').toUpperCase()
+        const correctAnswer = /^[A-D]$/.test(answer)
+          ? answer.charCodeAt(0) - 65
+          : Number(answer) - 1
+
+        if (
+          !question ||
+          options.length < 2 ||
+          !Number.isInteger(correctAnswer) ||
+          correctAnswer < 0 ||
+          correctAnswer >= options.length
+        ) {
+          alert(`Invalid question or correct answer at CSV row ${index + 2}. No questions were imported.`)
+          return
+        }
+
+        const marksValue = Number(getColumn(row, 'marks'))
+
+        importedQuestions.push({
+          id: `csv-${Date.now()}-${index}`,
+          question,
+          options,
+          correctAnswer,
+          marks: marksValue > 0 ? marksValue : 10,
+          explanation: getColumn(row, 'explanation'),
+        })
+      }
+
+      if (importedQuestions.length === 0) {
+        alert('No questions found in the CSV file.')
+        return
+      }
+
+      setQuestions(current => [
+        ...current.filter(question => question.question.trim() !== ''),
+        ...importedQuestions,
+      ])
+
+      alert(`${importedQuestions.length} questions imported successfully!`)
+    }
+
+    reader.readAsText(file)
+    event.target.value = ''
+  }
   const [questions, setQuestions] = useState<QuizQuestionItem[]>(
     quiz?.questions && quiz.questions.length > 0
       ? quiz.questions
       : [
-          {
-            id: 'q1',
-            question: '',
-            options: ['', ''],
-            correctAnswer: 0,
-            marks: 10,
-            explanation: '',
-          },
-        ]
+        {
+          id: 'q1',
+          question: '',
+          options: ['', ''],
+          correctAnswer: 0,
+          marks: 10,
+          explanation: '',
+        },
+      ]
   )
 
   const handleAddQuestion = () => {
@@ -237,13 +348,32 @@ export function QuizBuilderModal({ quiz, onClose, onSave, isPending }: QuizBuild
             <h4 className="text-sm font-bold text-white uppercase tracking-wider">
               Assessment Questions ({questions.length})
             </h4>
-            <button
-              type="button"
-              onClick={handleAddQuestion}
-              className="button-secondary text-xs px-3 py-1.5 border-emerald-500/40 text-emerald-300"
-            >
-              + Add Question
-            </button>
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={handleCsvImport}
+              />
+
+              <button
+
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="button-secondary text-xs px-3 py-1.5 border border-blue-500/40 text-blue-300"
+              >
+                ↑ Import CSV
+              </button>
+
+              <button
+                type="button"
+                onClick={handleAddQuestion}
+                className="button-secondary text-xs px-3 py-1.5 border-emerald-500/40 text-emerald-300"
+              >
+                + Add Question
+              </button>
+            </>
           </div>
 
           <div className="space-y-6">
@@ -329,11 +459,10 @@ export function QuizBuilderModal({ quiz, onClose, onSave, isPending }: QuizBuild
                         value={opt}
                         onChange={(e) => handleOptionTextChange(qIdx, optIdx, e.target.value)}
                         placeholder={`Option ${optIdx + 1}`}
-                        className={`flex-1 rounded-xl border px-3 py-1.5 text-xs text-white focus:outline-none ${
-                          q.correctAnswer === optIdx
-                            ? 'border-emerald-400 bg-emerald-500/10'
-                            : 'border-white/10 bg-white/5 focus:border-emerald-400'
-                        }`}
+                        className={`flex-1 rounded-xl border px-3 py-1.5 text-xs text-white focus:outline-none ${q.correctAnswer === optIdx
+                          ? 'border-emerald-400 bg-emerald-500/10'
+                          : 'border-white/10 bg-white/5 focus:border-emerald-400'
+                          }`}
                       />
                       {q.options.length > 2 && (
                         <button

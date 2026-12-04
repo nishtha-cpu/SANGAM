@@ -102,6 +102,29 @@ export const Classes: CollectionConfig = {
       hasMany: true,
     },
     {
+      name: 'folder',
+      type: 'relationship',
+      relationTo: 'folders',
+    },
+    {
+      name: 'visibilityMode',
+      type: 'select',
+      defaultValue: 'inherit',
+      options: [
+        { label: 'Inherit Platform Policy', value: 'inherit' },
+        { label: 'All Countries', value: 'all' },
+        { label: 'Allowlist Only', value: 'allowlist' },
+        { label: 'Blocklist Countries', value: 'blocklist' },
+      ],
+    },
+    {
+      name: 'countries',
+      type: 'text',
+      admin: {
+        description: 'Comma-separated ISO-2 country codes (e.g. IN, US)',
+      },
+    },
+    {
       name: 'published',
       type: 'checkbox',
       defaultValue: true,

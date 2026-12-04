@@ -33,32 +33,53 @@ export async function getCurrentUser() {
         const match = devUsers.find(
           (u) => u.id === devUser.id || (u.email && u.email.toLowerCase() === devUser.email.toLowerCase())
         )
-        if (match?.name) {
-          devUser.name = match.name
+        if (match) {
+          if (match.name) devUser.name = match.name
+          if (match.firstName !== undefined) devUser.firstName = match.firstName
+          if (match.lastName !== undefined) devUser.lastName = match.lastName
+          if (match.mobileNumber !== undefined) devUser.mobileNumber = match.mobileNumber
+          if (match.avatar !== undefined) devUser.avatar = match.avatar
+          if (match.country !== undefined) devUser.country = match.country
         }
         return devUser
       }
       return null
     }
 
-    // Ensure learner's real name is present on the user object
-    if (!user.name && user.id) {
+    // Ensure learner's profile fields are hydrated on the user object
+    if (user.id) {
       try {
         const fullDoc = await payload.findByID({
           collection: 'users',
           id: user.id,
+          depth: 1,
           overrideAccess: true,
         })
-        if (fullDoc && (fullDoc as any).name) {
-          (user as any).name = (fullDoc as any).name
+        if (fullDoc) {
+          const docAny = fullDoc as any
+          if (docAny.name) (user as any).name = docAny.name
+          if (docAny.firstName !== undefined) (user as any).firstName = docAny.firstName
+          if (docAny.lastName !== undefined) (user as any).lastName = docAny.lastName
+          if (docAny.mobileNumber !== undefined) (user as any).mobileNumber = docAny.mobileNumber
+          if (docAny.country !== undefined) (user as any).country = docAny.country
+          if (docAny.profilePicture && typeof docAny.profilePicture === 'object' && docAny.profilePicture.url) {
+            (user as any).avatar = docAny.profilePicture.url
+          } else if (docAny.avatar) {
+            (user as any).avatar = docAny.avatar
+          }
         }
       } catch {
         const devUsers = getDevUsers()
         const match = devUsers.find(
           (u) => u.id === user.id || (u.email && u.email.toLowerCase() === user.email?.toLowerCase())
         )
-        if (match?.name) {
-          (user as any).name = match.name
+        if (match) {
+          if (match.name) (user as any).name = match.name
+          if (match.firstName !== undefined) (user as any).firstName = match.firstName
+          if (match.lastName !== undefined) (user as any).lastName = match.lastName
+          if (match.mobileNumber !== undefined) (user as any).mobileNumber = match.mobileNumber
+          if (match.avatar !== undefined) (user as any).avatar = match.avatar
+          if (match.country !== undefined) (user as any).country = match.country
         }
       }
     }
@@ -73,8 +94,13 @@ export async function getCurrentUser() {
       const match = devUsers.find(
         (u) => u.id === devUser.id || (u.email && u.email.toLowerCase() === devUser.email.toLowerCase())
       )
-      if (match?.name) {
-        devUser.name = match.name
+      if (match) {
+        if (match.name) devUser.name = match.name
+        if (match.firstName !== undefined) devUser.firstName = match.firstName
+        if (match.lastName !== undefined) devUser.lastName = match.lastName
+        if (match.mobileNumber !== undefined) devUser.mobileNumber = match.mobileNumber
+        if (match.avatar !== undefined) devUser.avatar = match.avatar
+        if (match.country !== undefined) devUser.country = match.country
       }
       return devUser
     }

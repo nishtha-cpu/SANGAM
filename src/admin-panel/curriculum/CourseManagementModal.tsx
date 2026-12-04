@@ -26,9 +26,9 @@ export function CourseManagementModal({
     instructorRole: course?.instructorRole || 'Principal Security Architect',
     duration: course?.duration || '4h 30 min',
     level: course?.level || 'Intermediate',
-    price: course?.price || 99,
+    price: course?.price ?? 99,
     currency: course?.currency || 'USD',
-    validityDays: course?.validityDays || 365,
+    validityDays: course?.validityDays ?? 365,
     published: course?.published !== undefined ? course.published : true,
   })
 

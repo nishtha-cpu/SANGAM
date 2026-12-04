@@ -247,15 +247,32 @@ export function getCourseBySlug(slug: string): CourseItem | null {
   return match || null
 }
 
-export function saveCourse(course: Partial<CourseItem> & { title: string; slug: string }): CourseItem {
+export function saveCourse(course: Partial<CourseItem> & { title: string; slug?: string }): CourseItem {
   const courses = getAllCourses()
   const now = new Date().toISOString()
 
-  let lessons = course.lessons || []
+  const generatedSlug = course.title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)+/g, '')
+  const normalizedSlug = course.slug && course.slug.trim() ? course.slug.trim() : generatedSlug
+
+  const existingIdx = courses.findIndex(
+    (c) =>
+      (Boolean(course.id) && c.id === course.id) ||
+      c.slug.toLowerCase() === normalizedSlug.toLowerCase()
+  )
+
+  let lessons =
+    course.lessons !== undefined
+      ? course.lessons
+      : existingIdx >= 0
+      ? courses[existingIdx].lessons
+      : []
 
   // ENFORCE MODULE 6 INVARIANT: Exactly one trial video per course
   // If more than one lesson is marked isTrial, keep only the latest one marked as trial
-  let trialCount = lessons.filter((l) => l.isTrial).length
+  const trialCount = lessons.filter((l) => l.isTrial).length
   if (trialCount > 1) {
     let foundFirst = false
     lessons = lessons.map((l) => {
@@ -274,13 +291,13 @@ export function saveCourse(course: Partial<CourseItem> & { title: string; slug: 
     lessons[0].isPremium = false
   }
 
-  const existingIdx = courses.findIndex((c) => c.id === course.id || c.slug === course.slug)
-
   let finalCourse: CourseItem
   if (existingIdx >= 0) {
     finalCourse = {
       ...courses[existingIdx],
       ...course,
+      id: courses[existingIdx].id,
+      slug: normalizedSlug,
       lessons,
       updatedAt: now,
     }
@@ -288,7 +305,7 @@ export function saveCourse(course: Partial<CourseItem> & { title: string; slug: 
   } else {
     finalCourse = {
       id: course.id || `crs_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      slug: course.slug,
+      slug: normalizedSlug,
       title: course.title,
       category: course.category || 'Security Architecture',
       description: course.description || '',

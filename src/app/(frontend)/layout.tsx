@@ -9,7 +9,7 @@ const defaultTitle = 'SANGAM Security Architecture'
 const title = makeSiteSettings.title ?? defaultTitle
 const description =
   makeSiteSettings.description ??
-  'Security architecture learning, assessment, recorded classes and AI-assisted design review.'
+  'Security architecture learning, assessment, video tutorials and AI-assisted design review.'
 const favicon = makeSiteSettings.icons?.icon ?? '/favicon.svg'
 const socialImage = makeSiteSettings.openGraph?.image
 const googleAnalyticsId = sanitizeHtmlAttribute(makeSiteSettings.analytics?.googleAnalyticsId)

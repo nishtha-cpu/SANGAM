@@ -55,8 +55,45 @@ export const Users: CollectionConfig = {
       maxLength: 80,
     },
     {
+      name: 'firstName',
+      type: 'text',
+      maxLength: 50,
+    },
+    {
+      name: 'lastName',
+      type: 'text',
+      maxLength: 50,
+    },
+    {
+      name: 'mobileNumber',
+      type: 'text',
+      maxLength: 25,
+    },
+    {
       name: 'avatar',
       type: 'text',
+    },
+    {
+      name: 'profilePicture',
+      type: 'upload',
+      relationTo: 'media',
+    },
+    {
+      name: 'country',
+      type: 'text',
+      maxLength: 2,
+      admin: {
+        description: 'ISO-2 country code (e.g. IN, US) used for regional content visibility.',
+      },
+    },
+    {
+      name: 'isActive',
+      type: 'checkbox',
+      defaultValue: true,
+      access: {
+        create: () => false,
+        update: ({ req }) => req.user?.collection === 'admins',
+      },
     },
     {
       /**

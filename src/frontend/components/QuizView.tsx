@@ -23,6 +23,7 @@ export interface QuizViewProps {
 export function QuizView({ results = false }: QuizViewProps) {
   const searchParams = useSearchParams()
   const attemptIdParam = searchParams.get('attemptId')
+  const quizSlugParam = searchParams.get('slug') || 'security-architecture-fundamentals'
 
   // Lifecycle States
   const [loading, setLoading] = useState(true)
@@ -94,7 +95,7 @@ export function QuizView({ results = false }: QuizViewProps) {
           }
         } else {
           // Assessment mode: start or resume attempt
-          const startRes = await startQuizAttemptAction('security-architecture-fundamentals')
+          const startRes = await startQuizAttemptAction(quizSlugParam)
           if (isMounted) {
             if (!startRes.ok) {
               if (startRes.message?.includes('Authentication')) {
@@ -111,7 +112,7 @@ export function QuizView({ results = false }: QuizViewProps) {
               setIsResumed(Boolean(startRes.isResumed))
 
               // Also pre-fetch past attempts for history drawer
-              const pastAttempts = await getLearnerQuizHistoryAction('security-architecture-fundamentals')
+              const pastAttempts = await getLearnerQuizHistoryAction(quizSlugParam)
               if (isMounted) setHistory(pastAttempts)
             }
           }
@@ -129,7 +130,7 @@ export function QuizView({ results = false }: QuizViewProps) {
     return () => {
       isMounted = false
     }
-  }, [results, attemptIdParam])
+  }, [results, attemptIdParam, quizSlugParam])
 
   // Save answer selection with debounced sync
   const handleSelectOption = (optionIndex: number) => {

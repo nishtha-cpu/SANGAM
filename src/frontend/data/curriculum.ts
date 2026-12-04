@@ -26,10 +26,16 @@ export const featureLinks: FeatureLink[] = [
     icon: 'shield',
   },
   {
-    title: 'Recorded Classes',
-    description: 'Access recorded lectures, lessons and instructor-led training sessions.',
+    title: 'Video Tutorials',
+    description: 'Access video tutorials, lessons and instructor-led training sessions.',
     href: '/recorded-classes',
     icon: 'video',
+  },
+  {
+    title: 'Learning Materials',
+    description: 'Browse organized study guides, architecture cheat sheets, and downloadable resources.',
+    href: '/materials',
+    icon: 'book',
   },
 ]
 
@@ -141,7 +147,7 @@ export const pricingTiers: TierItem[] = [
     name: 'Foundation',
     price: '$49',
     description: 'Build essential security architecture skills.',
-    features: ['12 quizzes', '6 case studies', 'Core recordings', '1 design review / month'],
+    features: ['12 quizzes', '6 case studies', 'Core video tutorials', '1 design review / month'],
     validity: '3 months',
   },
   {
@@ -151,7 +157,7 @@ export const pricingTiers: TierItem[] = [
     features: [
       'Unlimited quizzes',
       'All case studies',
-      'All recorded classes',
+      'All video tutorials',
       '10 design reviews / month',
     ],
     validity: '12 months',

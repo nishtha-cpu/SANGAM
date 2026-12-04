@@ -16,6 +16,9 @@ import { Reviews } from './collections/Reviews'
 import { Orders } from './collections/Orders'
 import { QuizAttempts } from './collections/QuizAttempts'
 import { WatchProgress } from './collections/WatchProgress'
+import { LearningMaterials } from './collections/LearningMaterials'
+import { Certificates } from './collections/Certificates'
+import { PlatformSettings } from './backend/globals/PlatformSettings'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -55,7 +58,10 @@ export default (async () => {
         Orders,
         QuizAttempts,
         WatchProgress,
+        LearningMaterials,
+        Certificates,
       ],
+      globals: [PlatformSettings],
       typescript: {
         outputFile: path.resolve(dirname, 'payload-types.ts'),
       },
@@ -91,7 +97,10 @@ export default (async () => {
         Orders,
         QuizAttempts,
         WatchProgress,
+        LearningMaterials,
+        Certificates,
       ],
+      globals: [PlatformSettings],
       secret: process.env.PAYLOAD_SECRET || 'sangam-dev-fallback-secret-2026',
     } as any
   }

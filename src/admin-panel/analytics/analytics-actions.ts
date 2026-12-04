@@ -43,16 +43,19 @@ export async function getPlatformAnalyticsAction(): Promise<PlatformAnalyticsDat
   let pendingReviewsCount = 0
   let totalClasses = 0
 
+  let payloadConnected = false
+
   try {
     const payload = await getPayloadClient()
 
     const [ordersRes, learnersRes, quizzesRes, reviewsRes, classesRes] = await Promise.all([
-      (payload as any).find({ collection: 'orders', limit: 500, overrideAccess: true }).catch(() => ({ docs: [] })),
+      (payload as any).find({ collection: 'orders', limit: 500, overrideAccess: true }),
       (payload as any).count({ collection: 'users', overrideAccess: true }).catch(() => ({ totalDocs: 0 })),
       (payload as any).find({ collection: 'quiz-attempts', where: { status: { equals: 'completed' } }, limit: 500, overrideAccess: true }).catch(() => ({ docs: [] })),
       (payload as any).count({ collection: 'reviews', where: { status: { equals: 'submitted' } }, overrideAccess: true }).catch(() => ({ totalDocs: 0 })),
       (payload as any).count({ collection: 'classes', overrideAccess: true }).catch(() => ({ totalDocs: 0 })),
     ])
+    payloadConnected = true
 
     // Calculate revenue from paid orders
     if (ordersRes.docs && ordersRes.docs.length > 0) {
@@ -79,61 +82,63 @@ export async function getPlatformAnalyticsAction(): Promise<PlatformAnalyticsDat
     }
   } catch {}
 
-  // Fallback to local persistent stores if Payload DB is offline/empty (Dev mode outside sboxd)
-  if (totalLearners === 0) {
-    try {
-      const { getDevUsers } = await import('@/backend/auth/dev-auth')
-      totalLearners = getDevUsers().length
-    } catch {}
-  }
+  if (!payloadConnected && process.env.NODE_ENV !== 'production') {
+    // Fallback to local persistent stores ONLY when Payload DB is offline in local dev
+    if (totalLearners === 0) {
+      try {
+        const { getDevUsers } = await import('@/backend/auth/dev-auth')
+        totalLearners = getDevUsers().length
+      } catch {}
+    }
 
-  if (totalClasses === 0) {
-    try {
-      const { getAllCourses } = await import('@/backend/repositories/courses')
-      const courses = getAllCourses()
-      totalClasses = courses.reduce((acc, c) => acc + c.lessons.length, 0)
-    } catch {}
-  }
+    if (totalClasses === 0) {
+      try {
+        const { getAllCourses } = await import('@/backend/repositories/courses')
+        const courses = getAllCourses()
+        totalClasses = courses.reduce((acc, c) => acc + c.lessons.length, 0)
+      } catch {}
+    }
 
-  if (totalQuizzesTaken === 0) {
-    try {
-      const attemptsPath = path.resolve(process.cwd(), 'scratch/dev-quiz-attempts.json')
-      if (fs.existsSync(attemptsPath)) {
-        const list = JSON.parse(fs.readFileSync(attemptsPath, 'utf8'))
-        const completed = list.filter((a: any) => a.status === 'completed')
-        if (completed.length > 0) {
-          totalQuizzesTaken = completed.length
-          const sum = completed.reduce((acc: number, c: any) => acc + (Number(c.score) || 0), 0)
-          averageQuizScore = Math.round(sum / totalQuizzesTaken)
-        }
-      }
-    } catch {}
-  }
-
-  if (totalRevenue === 0 && paidOrdersCount === 0) {
-    try {
-      const ordersPath = path.resolve(process.cwd(), 'scratch/dev-orders.json')
-      if (fs.existsSync(ordersPath)) {
-        const orders = JSON.parse(fs.readFileSync(ordersPath, 'utf8'))
-        orders.forEach((o: any) => {
-          if (o.paymentStatus === 'paid') {
-            totalRevenue += Number(o.amount) || 0
-            paidOrdersCount++
-            if (o.subscriptionStatus === 'active') activeSubscriptions++
+    if (totalQuizzesTaken === 0) {
+      try {
+        const attemptsPath = path.resolve(process.cwd(), 'scratch/dev-quiz-attempts.json')
+        if (fs.existsSync(attemptsPath)) {
+          const list = JSON.parse(fs.readFileSync(attemptsPath, 'utf8'))
+          const completed = list.filter((a: any) => a.status === 'completed')
+          if (completed.length > 0) {
+            totalQuizzesTaken = completed.length
+            const sum = completed.reduce((acc: number, c: any) => acc + (Number(c.score) || 0), 0)
+            averageQuizScore = Math.round(sum / totalQuizzesTaken)
           }
-        })
-      }
-    } catch {}
+        }
+      } catch {}
+    }
+
+    if (totalRevenue === 0 && paidOrdersCount === 0) {
+      try {
+        const ordersPath = path.resolve(process.cwd(), 'scratch/dev-orders.json')
+        if (fs.existsSync(ordersPath)) {
+          const orders = JSON.parse(fs.readFileSync(ordersPath, 'utf8'))
+          orders.forEach((o: any) => {
+            if (o.paymentStatus === 'paid') {
+              totalRevenue += Number(o.amount) || 0
+              paidOrdersCount++
+              if (o.subscriptionStatus === 'active') activeSubscriptions++
+            }
+          })
+        }
+      } catch {}
+    }
   }
 
   return {
-    totalRevenue: totalRevenue || 129,
-    paidOrdersCount: paidOrdersCount || 1,
-    totalLearners: totalLearners || 1,
-    activeSubscriptions: activeSubscriptions || 1,
-    totalQuizzesTaken: totalQuizzesTaken || 1,
-    averageQuizScore: averageQuizScore || 85,
+    totalRevenue,
+    paidOrdersCount,
+    totalLearners,
+    activeSubscriptions,
+    totalQuizzesTaken,
+    averageQuizScore,
     pendingReviewsCount,
-    totalClasses: totalClasses || 11,
+    totalClasses,
   }
 }
